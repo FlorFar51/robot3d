@@ -1,6 +1,6 @@
 # PROJECT_CONTEXT — Robot Push Lab
 
-Dernière mise à jour : 21/11/2026 (Hockey 1v1 / 2v2 / 3v3 ; réinitialisation du palet ; reprise sans blocage après un but ; HUD Diffusion ; difficulté d'IA 1-10 ; refonte de l'interface).
+Dernière mise à jour : 21/11/2026 (Hockey 1v1 / 2v2 (3v3 retiré le 27/11/2026) ; réinitialisation du palet ; reprise sans blocage après un but ; HUD Diffusion ; difficulté d'IA 1-10 ; refonte de l'interface).
 
 ## 1. Architecture
 
@@ -111,7 +111,7 @@ Seule correction de comportement : `driveRobot` réveille le robot (`wakeUp`) d�
 
 **Refonte faite** dans l'esprit Apple classique, clair ou sombre selon le système : `style.css` entièrement réécrit (jetons, boutons avec retour d'appui `scale(.97)` en 160 ms, listes groupées, contrôles segmentés, interrupteur, feuilles translucides, états de focus clavier, mouvement/transparence/contraste réduits). Classes manipulées par le JS conservées (`hidden`, `waiting`, `connected`, `started`, `phone`, `ai`).
 
-- **Menu** (`index.html`) : configuration de match intégrée (format 1v1/2v2/3v3, joueurs humains, difficulté IA, palet remis au centre) qui pilote les vrais réglages ; laboratoire en liste. Tient en 1280 × 720 sans défilement.
+- **Menu** (`index.html`) : configuration de match intégrée (format 1v1/2v2, joueurs humains, difficulté IA, palet remis au centre) qui pilote les vrais réglages ; laboratoire en liste. Tient en 1280 × 720 sans défilement.
 - **Configuration** : feuille avec recherche, sections groupées, 32 réglages.
 - **Commandes**, **navigation en jeu**, **statistiques du laboratoire**, **commandes tactiles** : même système. Textes en casse normale (JS et HTML).
 - **HUD hockey « Diffusion »** : inchangé, conservé en fin de `style.css`.
@@ -234,4 +234,19 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - Règlement (Regras do Jogo, §4.1 à 4.4) : la partie dure 5 minutes, sans périodes ; pas de score cible ; en cas d'égalité, mort subite jusqu'au premier but. `hockey.js` : `RULES.periods` = 1, plus de pauses entre périodes, évènement `overtime` à l'égalité, chrono qui compte le temps écoulé en mort subite. `hockey.js` est importé avec `?v=` dans `main.js` : à changer à chaque modification (sinon le navigateur garde l'ancienne logique).
 - Robots qui se penchent en avant, roues qui montent, retournements au contact des murs et des buts : les roues du véhicule sont des rayons verticaux ; quand le châssis s'enfonce de quelques mm dans un mur, le rayon d'une roue partait de l'intérieur du mur et renvoyait une réaction de plus de 250 N (suspension normale ≈ 2 N), qui catapultait le robot (4,5 m/s en un pas). Cause d'autant plus fréquente que le robot importé (`robotA.glb`) a des roues à 8,5 cm du centre pour un châssis de 19 cm. `updateVehicle` n'interroge maintenant que le collider du sol en hockey (`world.hockeyFloorHandle`). Mesuré avec le robot importé : 3 conduites aléatoires sur 8 retournées (jusqu'à 136°) avant, 0 sur 20 après (inclinaison max 4°) ; 90 essais crochets contre murs/poteaux/fond de but sans anomalie.
 - Les tests de conduite doivent aussi être faits avec le robot importé : ses dimensions, son centre de gravité et sa masse écrasent les réglages (`RI.applyToSettings`).
+
+## Entraînement de l'IA (27/11/2026)
+
+- Méthode : simulateur de matchs IA contre IA qui exécute le vrai code du jeu (`thinkAI`, `hockeyTick`, remises en jeu, physique Rapier) avec le robot importé `robotA.glb`, graine aléatoire fixée (parties reproductibles, ≈ 1,7 s réelles pour 60 s de match en 1v1, 2,3 s en 2v2). Optimisation par CEM (échantillonnage gaussien des paramètres, moyenne des meilleurs), 12 candidats × 6 matchs contre l'ancien niveau 10 à chaque génération.
+- Attaque : 9 paramètres réglés en 1v1 (10 générations). Défenseur : 5 paramètres réglés en 2v2 avec l'attaque figée (8 générations). Les valeurs sont dans `AI_TUNING` (`hockey.js`) ; les valeurs d'origine sont indiquées en commentaire.
+- Tendances apprises : plus de gaz (0,6 → 0,81), braquage plus vif (0,9 → 1,52), poussée du palet plus longue (2,0 → 2,58), défenseur plus en retrait (0,32 → 0,41 de la longueur) et plus lent (0,8 → 0,59).
+- Validation sur des graines jamais vues pendant l'entraînement, vrai nouveau `hockey.js` contre vrai ancien `hockey.js`, côtés alternés : 1v1 = 25 victoires, 1 nul, 14 défaites sur 40 (64 %, +0,28 but/match) ; 2v2 = 44 victoires, 1 nul, 15 défaites sur 60 (74 %, +0,92 but/match). Les « meilleurs candidats » d'une génération ne comptent pas : ils sont en partie dus à la chance, seule la validation sur graines neuves fait foi.
+- Niveaux : le niveau 3 perd toujours contre le 10 (6-2-12 sur 20 matchs), mais les niveaux 6, 8 et 10 sont presque indiscernables en 1v1 (écart -0,1 but/match, dans le bruit). Les réglages structurels s'appliquent à tous les niveaux ; seuls le gaz, le délai de réaction et l'erreur de visée varient avec le niveau.
+- Limites : entraîné avec un seul robot (importé) et contre l'ancien niveau 10 uniquement ; 3v3 retiré ; pas de réseau de neurones. Les parties durent 60 s dans l'entraînement (le jeu : 5 min).
+
+## Défauts de match, 3v3 retiré, import du robot (27/11/2026)
+
+- Défauts de match : 5 minutes (`periodDuration` = 300 s) et aucune limite de but (`winningScore` = 0). Le score cible restait à 5 car `CONFIG_V6_DEFAULTS` (réglages de la version 6 des configurations) réécrit la valeur par défaut de chaque curseur après la définition de `SETTINGS_DEF` : toute valeur par défaut modifiée dans `SETTINGS_DEF` doit aussi l'être, ou être retirée, dans ce bloc (même piège que pour les caméras, avec `Object.assign(settings,{...})` qui s'exécute après la lecture de l'URL). Les choix explicites des options ou de l'URL (durée, score cible) restent respectés. Mesuré avec le vrai code : défauts 300 s / 0 ; `?periodDuration=180&winningScore=3` → 180 s / 3.
+- 3v3 retiré : `teamSize` est limité à 1 ou 2 (curseur, bouton du menu, et valeur lue dans l'URL ramenée à 1-2) ; `humanPlayers` est limité à 2 × `teamSize` (max 4). `H.arenaFor` et le placement des robots restent génériques (n robots par équipe) mais ne sont plus utilisés au-delà de 2. Les mesures d'IA de 3v3 plus haut dans ce fichier sont historiques.
+- Import du robot : `robotimport-ui.js` refait (classes `.imp*` dans `style.css`). Carte « Robot importé » avec badge d'état (modèle paramétrique / robot actif), résumé du robot actif (dimensions, roues, enveloppes, masse), zone de dépôt (clic ou glisser-déposer), aperçu vu de dessus (quadrillage 5 cm, cotes, flèche d'avant), verdict de conformité au gabarit Micro, réglages (unité en commande segmentée, interrupteurs avant / haut-bas, masse), liste des pièces avec rôle roue / châssis / ignorer, boutons « Utiliser ce robot » et « Annuler ». La logique de lecture et de stockage (`RI.readParts`, `unitScale`, `detectRoles`, `buildModel`, `modelCheck`, IndexedDB `robotModel`) est inchangée. Testé dans un DOM simulé (jsdom) avec `robotA.glb` : lecture, rôles, unité, interrupteurs, masse hors règlement, annulation, validation, fichier invalide, robot actif, retour au paramétrique. Le rendu visuel n'a pas été vu dans un vrai navigateur.
 

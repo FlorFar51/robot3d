@@ -143,7 +143,7 @@ test('IA : sens de rotation et de marche cohérents avec la conduite du jeu', ()
   assert.ok(ahead.f < -0.55 && Math.abs(ahead.t) < 0.05, 'palet dans l’axe : fonce droit');
   const behind = H.aiCommand({ self: { x: 0, z: 0, fx: 0, fz: 1 }, team: 1, slot: 0, n: 1, role: 'chase', puck: { x: 0, z: -9 }, arena });
   assert.ok(behind.f === 0 && Math.abs(behind.t) > 0.5, 'palet derrière : pivote d’abord');
-  const guard = H.aiCommand({ self: { x: 0, z: -arena.length * 0.32, fx: 0, fz: 1 }, team: 1, slot: 0, n: 1, role: 'guard', puck: { x: 0, z: 5 }, arena });
+  const guard = H.aiCommand({ self: { x: 0, z: -arena.length * H.AI_TUNING.guardZ, fx: 0, fz: 1 }, team: 1, slot: 0, n: 1, role: 'guard', puck: { x: 0, z: 5 }, arena });
   assert.deepEqual(guard, { f: 0, t: 0 }, 'défenseur déjà en place : immobile');
 });
 
@@ -219,23 +219,30 @@ test('bandeau BUT : visible un court instant, avec ou sans remise du palet', () 
   }
 });
 
-test('difficulté IA : de 1 à 10, plus rapide, plus réactive et plus précise (vitesse plafonnée à 0,6)', () => {
+test('difficulté IA : de 1 à 10, plus rapide, plus réactive et plus précise (vitesse de 0,3 à AI_TUNING.throttleMax)', () => {
   const p = (l) => H.aiProfile(l);
   for (let l = 1; l < 10; l++) {
     assert.ok(p(l + 1).throttle > p(l).throttle, `vitesse croissante ${l}->${l + 1}`);
     assert.ok(p(l + 1).delay < p(l).delay, `réaction plus rapide ${l}->${l + 1}`);
     assert.ok(p(l + 1).noise < p(l).noise, `visée plus précise ${l}->${l + 1}`);
   }
-  assert.ok(Math.abs(p(10).throttle - 0.6) < 1e-9 && p(10).delay === 0 && p(10).noise === 0 && p(10).smart === true);
+  assert.ok(Math.abs(p(10).throttle - H.AI_TUNING.throttleMax) < 1e-9 && p(10).delay === 0 && p(10).noise === 0 && p(10).smart === true);
   assert.ok(p(1).smart === false && p(5).smart === false && p(6).smart === true && Math.abs(p(1).throttle - 0.3) < 1e-9);
   assert.deepEqual(p(0), p(1)); assert.deepEqual(p(11), p(10)); assert.deepEqual(p(5.4), p(5)); assert.deepEqual(p(NaN), p(5));
+});
+
+test('réglages de l’IA (AI_TUNING) : bornes saines, pas de valeur nulle ou aberrante', () => {
+  const T = H.AI_TUNING, ok = (k, lo, hi) => assert.ok(Number.isFinite(T[k]) && T[k] >= lo && T[k] <= hi, `${k} = ${T[k]} hors de [${lo}, ${hi}]`);
+  ok('throttleMax', 0.6, 1); ok('behind', 1, 4); ok('push', 1, 4); ok('alongMin', 0.1, 1.5); ok('latMax', 0.5, 3); ok('nearSlow', 0.3, 1);
+  ok('nearDist', 1, 5); ok('gain', 0.5, 2.5); ok('angCut', 0.6, 1.6); ok('guardThr', 0.2, 1); ok('guardX', 0, 1); ok('guardSp', 2, 6);
+  ok('guardZ', 0.05, 0.5); ok('guardLim', 0.5, 3);
 });
 
 test('difficulté IA : plafond de vitesse et erreur de visée', () => {
   const arena = H.arenaFor(1, BASE), self = { x: 0, z: -9, fx: 0, fz: 1 }, puck = { x: 0, z: 0 };
   const run = (level, extra = {}) => H.aiCommand({ self, team: 1, slot: 0, n: 1, role: 'chase', puck, arena, profile: H.aiProfile(level), ...extra });
   assert.ok(Math.abs(run(1).f) <= H.aiProfile(1).throttle + 1e-9, 'niveau 1 : vitesse plafonnée');
-  assert.ok(Math.abs(run(10).f) > 0.55 && Math.abs(run(10).f) <= 0.6 + 1e-9, 'niveau 10 : 0,6 au maximum');
+  assert.ok(Math.abs(run(10).f) > 0.55 && Math.abs(run(10).f) <= H.AI_TUNING.throttleMax + 1e-9, 'niveau 10 : AI_TUNING.throttleMax au maximum');
   assert.ok(Math.abs(run(10).t) < 0.05 && Math.abs(run(10, { aimNoise: 0.5 }).t) > 0.3, 'une erreur de visée fait dévier la rotation');
   const aside = { x: 3, z: 8 }, c = (profile) => H.aiCommand({ self: { x: 0, z: 0, fx: 0, fz: 1 }, team: 1, slot: 0, n: 1, role: 'chase', puck: aside, arena, profile });
   assert.notDeepEqual(c(H.aiProfile(10)), c({ ...H.aiProfile(10), smart: false }), 'à vitesse égale, « smart » se place derrière le palet au lieu de foncer droit');

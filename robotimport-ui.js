@@ -20,51 +20,115 @@ export const storeModel = m => run('readwrite', st => st.put(m, 'robotModel'));
 export const clearStoredModel = () => run('readwrite', st => st.delete('robotModel'));
 
 // ---- interface ----
-const ROLE_LABEL = { wheel: 'Roue', chassis: 'Châssis', ignore: 'Ignorer' }, mm = v => (v * 1000).toFixed(0);
+// Carte « Robot importé » : zone de dépôt, résumé du robot actif, puis éditeur (aperçu, réglages, pièces) après lecture d'un fichier.
+// Même logique qu'avant (RI.readParts → unitScale → detectRoles → buildModel → modelCheck) ; seul l'habillage change (classes .imp* dans style.css).
+const ROLES = [['wheel', 'Roue'], ['chassis', 'Châssis'], ['ignore', 'Ignorer']], UNITS = [['auto', 'Auto'], ['mm', 'mm'], ['cm', 'cm'], ['m', 'm'], ['in', 'pouce']];
+const mm = v => (v * 1000).toFixed(0), FORMATS = 'STEP · IGES · STL · OBJ · GLB · GLTF · PLY';
+const ICON_UP = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const seg = (items, value, onPick, label) => {   // commande segmentée accessible
+  const g = el('div', 'seg impSeg'); g.setAttribute('role', 'group'); if (label) g.setAttribute('aria-label', label);
+  const set = v => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  for (const [v, t] of items) { const b = el('button', null, t); b.type = 'button'; b.dataset.v = v; b.onclick = () => { set(v); onPick(v); }; g.append(b); }
+  set(value); g.set = set; return g;
+};
+const toggle = (title, hint) => {   // interrupteur : <label><input role=switch>
+  const l = el('label', 'impSwitch'), i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('role', 'switch');
+  const t = el('span', 'impSwitchText'); t.append(el('b', null, title)); if (hint) t.append(el('small', null, hint)); l.append(t, i, el('span', 'impKnob')); l.input = i; return l;
+};
+
 export function mountImportUI(container, anchor, current) {
-  const box = document.createElement('details'); box.id = 'robotImport';
-  box.innerHTML = `<summary><b>Robot importé</b> (STEP, IGES, STL, OBJ, GLB, GLTF, PLY)</summary>
-  <p id="impStatus"></p><input id="impFile" type="file" accept=".step,.stp,.iges,.igs,.brep,.stl,.obj,.glb,.gltf,.ply">
-  <div id="impTools" class="hidden"><div id="impOpts"><label>Unité <select id="impUnit"><option value="auto">Auto</option><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">pouce</option></select></label>
-  <label><input id="impFront" type="checkbox"> Inverser l’avant</label> <label><input id="impUp" type="checkbox"> Retourner haut/bas</label>
-  <label>Masse (g) <input id="impMass" type="number" min="20" max="2000" step="1" value="454"></label></div>
-  <canvas id="impView" width="300" height="200" style="width:100%;max-width:300px;background:#0b1522;border-radius:8px"></canvas>
-  <div id="impParts"></div><p id="impReport"></p><button id="impApply" class="tinted">Utiliser ce robot</button></div>
-  <button id="impClear" class="tinted hidden">Revenir au robot paramétrique</button>`;
+  const box = el('section', 'imp'); box.id = 'robotImport'; box.setAttribute('aria-label', 'Robot importé');
+  const head = el('div', 'impHead'), hText = el('div'); hText.append(el('h3', null, 'Robot importé'), el('p', null, 'Utilise ton propre robot en 3D à la place du modèle paramétrique.'));
+  const badge = el('span', 'impBadge', 'Modèle paramétrique'); head.append(hText, badge);
+
+  // --- robot actif ---
+  const active = el('div', 'impActive hidden'), aName = el('b', 'impName'), aChips = el('div', 'impChips'), aClear = el('button', 'tinted impBtn', 'Revenir au robot paramétrique'); aClear.type = 'button';
+  active.append(aName, aChips, aClear);
+  const chip = (t, kind) => el('span', 'impChip' + (kind ? ' ' + kind : ''), t);
+  const chipsFor = m => [chip(`${mm(m.dims.width)} × ${mm(m.dims.length)} mm`), chip(`${m.wheels.length} roue${m.wheels.length > 1 ? 's' : ''}`), chip(`${m.hulls.length} enveloppes de collision`), chip(`${(m.mass * 1000).toFixed(0)} g`)];
+
+  // --- zone de dépôt ---
+  const drop = el('label', 'impDrop'), file = document.createElement('input'); file.type = 'file'; file.className = 'impFile';
+  file.accept = '.step,.stp,.iges,.igs,.brep,.stl,.obj,.glb,.gltf,.ply';
+  const dText = el('span', 'impDropText'); dText.append(el('b', null, current ? 'Remplacer par un autre fichier' : 'Choisir un fichier'), el('small', null, 'ou le glisser-déposer ici'), el('em', null, FORMATS));
+  const dIcon = el('span', 'impDropIcon'); dIcon.innerHTML = ICON_UP; drop.append(dIcon, dText, file);
+  const status = el('p', 'impStatus'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+
+  // --- éditeur ---
+  const editor = el('div', 'impEditor hidden');
+  const top = el('div', 'impTop'), canvas = document.createElement('canvas'); canvas.className = 'impView'; canvas.setAttribute('aria-label', 'Aperçu du robot vu de dessus');
+  const side = el('div', 'impSide'), dims = el('div', 'impDims'), verdict = el('div', 'impVerdict'), sChips = el('div', 'impChips'), notes = el('p', 'impNote');
+  side.append(el('small', 'impLabel', 'Dimensions'), dims, verdict, sChips, notes); top.append(canvas, side);
+  const legend = el('p', 'impLegend'); legend.innerHTML = '<i class="a"></i> Avant &nbsp; <i class="w"></i> Roue &nbsp; <i class="c"></i> Châssis';
+
+  const settingsBox = el('div', 'impGroup'); settingsBox.append(el('h4', null, 'Réglages'));
+  const unitRow = el('div', 'impRow'); unitRow.append(el('span', 'impRowLabel', 'Unité du fichier'));
+  const unitSeg = seg(UNITS, 'auto', v => { unit = v; raw && recompute(true); }, 'Unité du fichier'); let unit = 'auto'; unitRow.append(unitSeg);
+  const front = toggle('Inverser l’avant', 'La flèche orange de l’aperçu indique l’avant.'), up = toggle('Retourner haut / bas', 'À utiliser si le robot apparaît à l’envers.');
+  const massRow = el('div', 'impRow'), massIn = document.createElement('input'); massIn.type = 'number'; massIn.min = 20; massIn.max = 2000; massIn.step = 1; massIn.value = 454; massIn.className = 'impNum'; massIn.setAttribute('aria-label', 'Masse en grammes');
+  const massWrap = el('span', 'impNumWrap'); massWrap.append(massIn, el('span', null, 'g')); massRow.append(el('span', 'impRowLabel', 'Masse'), massWrap);
+  settingsBox.append(unitRow, front, up, massRow);
+
+  const partsBox = el('div', 'impGroup'), partsTitle = el('h4', null, 'Pièces'), partsHost = el('div', 'impParts'); partsBox.append(partsTitle, partsHost);
+  const actions = el('div', 'impActions'), apply = el('button', 'primary impBtn', 'Utiliser ce robot'), cancel = el('button', 'tinted impBtn', 'Annuler'); apply.type = cancel.type = 'button'; actions.append(apply, cancel);
+  editor.append(top, legend, settingsBox, partsBox, actions);
+  box.append(head, active, drop, status, editor);
   container.insertBefore(box, anchor);
-  const $ = id => box.querySelector('#' + id), status = $('impStatus');
+
+  // --- état ---
   let raw = null, parts = [], roles = [], model = null, scaleKey = '';
-  const describe = m => `${m.name} : ${mm(m.dims.width)} × ${mm(m.dims.length)} mm, ${m.wheels.length} roue(s), ${m.hulls.length} enveloppes de collision, ${(m.mass * 1000).toFixed(0)} g.`;
-  if (current) { status.textContent = `Robot actif — ${describe(current)}`; $('impClear').classList.remove('hidden'); box.open = true; } else status.textContent = 'Aucun robot importé : modèle paramétrique.';
-  $('impClear').onclick = async () => { await clearStoredModel(); location.reload(); };
+  const say = (t, kind = '') => { status.textContent = t; status.dataset.kind = kind; };
+  const showActive = m => { aName.textContent = m.name; aChips.replaceChildren(...chipsFor(m)); active.classList.remove('hidden'); badge.textContent = 'Robot actif'; badge.dataset.on = '1'; };
+  if (current) { showActive(current); aClear.onclick = async () => { await clearStoredModel(); location.reload(); }; } else say('Aucun robot importé : le modèle paramétrique est utilisé.');
+
   const draw = () => {
-    const c = $('impView'), g = c.getContext?.('2d'); if (!g || !model) return;
-    g.clearRect(0, 0, c.width, c.height); const b = model.bounds, sc = Math.min((c.width - 30) / (b.max[0] - b.min[0]), (c.height - 40) / (b.max[2] - b.min[2])), X = x => c.width / 2 + x * sc, Z = z => c.height / 2 + 8 - z * sc;
-    for (const p of model.parts) { if (p.role === 'ignore') continue; g.fillStyle = p.role === 'wheel' ? 'rgba(240,240,240,.85)' : 'rgba(80,160,255,.45)'; const P = p.positions, I = p.indices;
+    const g = canvas.getContext?.('2d'); if (!g || !model) return;
+    const dpr = Math.min(2, globalThis.devicePixelRatio || 1), cw = Math.max(200, Math.round(canvas.clientWidth || 300)), ch = Math.round(cw * 0.72);
+    canvas.width = cw * dpr; canvas.height = ch * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch);
+    g.fillStyle = '#0b1522'; g.fillRect(0, 0, cw, ch);
+    const b = model.bounds, w = b.max[0] - b.min[0], l = b.max[2] - b.min[2], sc = Math.min((cw - 56) / w, (ch - 64) / l), cx = cw / 2, cy = ch / 2 + 8, midX = (b.max[0] + b.min[0]) / 2, midZ = (b.max[2] + b.min[2]) / 2;
+    const X = x => cx + (x - midX) * sc, Z = z => cy - (z - midZ) * sc;
+    g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1;   // quadrillage 5 cm
+    for (let v = -0.5; v <= 0.5; v += 0.05) { g.beginPath(); g.moveTo(X(midX + v), 0); g.lineTo(X(midX + v), ch); g.moveTo(0, Z(midZ + v)); g.lineTo(cw, Z(midZ + v)); g.stroke(); }
+    for (const p of model.parts) { if (p.role === 'ignore') continue; g.fillStyle = p.role === 'wheel' ? 'rgba(240,240,240,.9)' : 'rgba(80,160,255,.45)'; const P = p.positions, I = p.indices;
       for (let t = 0; t < I.length; t += 3) { g.beginPath(); g.moveTo(X(P[I[t] * 3]), Z(P[I[t] * 3 + 2])); g.lineTo(X(P[I[t + 1] * 3]), Z(P[I[t + 1] * 3 + 2])); g.lineTo(X(P[I[t + 2] * 3]), Z(P[I[t + 2] * 3 + 2])); g.fill(); } }
-    g.fillStyle = '#ffb34d'; g.beginPath(); g.moveTo(c.width / 2, 6); g.lineTo(c.width / 2 - 7, 20); g.lineTo(c.width / 2 + 7, 20); g.fill();   // avant = haut de l'écran
-  };
-  const recompute = (reset) => {
-    const sc = RI.unitScale(raw.parts, $('impUnit').value, raw.unit), key = `${sc}|${raw.parts.length}`;
-    if (key !== scaleKey) { scaleKey = key; parts = RI.scaleParts(raw.parts, sc); if (parts.length === 1) parts = RI.splitComponents(parts[0]); reset = true; }
-    let note = '';
-    if (reset) { const d = RI.detectRoles(parts); roles = d.roles; note = d.note; renderParts(); }
-    try { model = RI.buildModel(parts, roles, { flipFront: $('impFront').checked, flipUp: $('impUp').checked, upHint: raw.up, name: raw.name }); } catch (e) { $('impReport').textContent = e.message; return; }
-    const mass = (+$('impMass').value || 454) / 1000, bad = RI.modelCheck(model, mass);
-    $('impReport').textContent = [note, model.note, `${mm(model.dims.width)} × ${mm(model.dims.length)} mm — ${bad.length ? 'Hors règlement Micro : ' + bad.join(', ') : 'conforme au gabarit Micro (20 × 20 cm, 454 g)'}`].filter(Boolean).join(' ');
-    draw();
+    g.setLineDash([4, 4]); g.strokeStyle = 'rgba(255,255,255,.4)'; g.strokeRect(X(b.min[0]), Z(b.max[2]), w * sc, l * sc); g.setLineDash([]);
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '11px -apple-system,system-ui,sans-serif'; g.textAlign = 'center'; g.fillText(`${mm(w)} mm`, cx, Z(b.min[2]) + 14);
+    g.save(); g.translate(X(b.min[0]) - 8, cy); g.rotate(-Math.PI / 2); g.fillText(`${mm(l)} mm`, 0, 0); g.restore();
+    g.fillStyle = '#ffb34d'; const ay = Z(b.max[2]) - 4; g.beginPath(); g.moveTo(cx, ay - 12); g.lineTo(cx - 8, ay + 2); g.lineTo(cx + 8, ay + 2); g.fill();   // avant = haut
   };
   const renderParts = () => {
-    const host = $('impParts'); host.innerHTML = '';
-    parts.forEach((p, i) => { const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;align-items:center;margin:2px 0'; const name = document.createElement('span'); name.style.flex = '1'; name.textContent = p.name;
-      const sel = document.createElement('select'); for (const r of Object.keys(ROLE_LABEL)) { const o = document.createElement('option'); o.value = r; o.textContent = ROLE_LABEL[r]; sel.append(o); } sel.value = roles[i]; sel.onchange = () => { roles[i] = sel.value; recompute(false); };
-      row.append(name, sel); host.append(row); });
+    partsHost.replaceChildren(); partsTitle.textContent = `Pièces (${parts.length})`;
+    parts.forEach((p, i) => { const row = el('div', 'impPart'), name = el('span', 'impPartName', p.name); name.title = p.name;
+      const s = seg(ROLES, roles[i], v => { roles[i] = v; recompute(false); }, `Rôle de ${p.name}`); row.append(name, s); partsHost.append(row); });
   };
-  $('impFile').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return; status.textContent = 'Lecture…';
-    try { const r = await RI.readParts(f.name, await f.arrayBuffer(), deps); raw = { ...r, name: f.name.replace(/\.[^.]+$/, '') }; scaleKey = ''; $('impTools').classList.remove('hidden'); recompute(true); status.textContent = `${f.name} lu : ${raw.parts.length} partie(s).`; }
-    catch (err) { status.textContent = `Échec : ${err.message}`; $('impTools').classList.add('hidden'); }
+  const recompute = reset => {
+    const sc = RI.unitScale(raw.parts, unit, raw.unit), key = `${sc}|${raw.parts.length}`; let note = '';
+    if (key !== scaleKey) { scaleKey = key; parts = RI.scaleParts(raw.parts, sc); if (parts.length === 1) parts = RI.splitComponents(parts[0]); reset = true; }
+    if (reset) { const d = RI.detectRoles(parts); roles = d.roles; note = d.note; renderParts(); }
+    try { model = RI.buildModel(parts, roles, { flipFront: front.input.checked, flipUp: up.input.checked, upHint: raw.up, name: raw.name }); }
+    catch (e) { model = null; apply.disabled = true; verdict.className = 'impVerdict bad'; verdict.textContent = e.message; return; }
+    apply.disabled = false;
+    const mass = (+massIn.value || 454) / 1000, bad = RI.modelCheck(model, mass);
+    dims.textContent = `${mm(model.dims.width)} × ${mm(model.dims.length)} mm`;
+    verdict.className = 'impVerdict ' + (bad.length ? 'warn' : 'ok'); verdict.textContent = bad.length ? `Hors règlement Micro : ${bad.join(', ')}` : 'Conforme au gabarit Micro (20 × 20 cm, 454 g)';
+    sChips.replaceChildren(...chipsFor({ ...model, mass }));
+    if (reset) notes.textContent = [note, model.note].filter(Boolean).join(' '); else if (model.note) notes.textContent = model.note;
+    draw();
   };
-  for (const id of ['impUnit', 'impFront', 'impUp', 'impMass']) $(id).onchange = () => raw && recompute(id === 'impUnit');
-  $('impApply').onclick = async () => { if (!model) return; await storeModel({ ...model, mass: (+$('impMass').value || 454) / 1000 }); location.reload(); };
+  const readFile = async f => {
+    if (!f) return; say(`Lecture de ${f.name}…`, 'busy');
+    try { const r = await RI.readParts(f.name, await f.arrayBuffer(), deps); raw = { ...r, name: f.name.replace(/\.[^.]+$/, '') }; scaleKey = ''; unit = 'auto'; unitSeg.set('auto'); front.input.checked = up.input.checked = false;
+      editor.classList.remove('hidden'); recompute(true); say(`${f.name} : ${raw.parts.length} partie${raw.parts.length > 1 ? 's' : ''} lue${raw.parts.length > 1 ? 's' : ''}. Vérifie l’aperçu puis valide.`, 'ok'); }
+    catch (err) { raw = null; model = null; editor.classList.add('hidden'); say(`Fichier illisible ou format non pris en charge (${err.message}).`, 'error'); }
+  };
+  file.onchange = e => { readFile(e.target.files[0]); e.target.value = ''; };
+  for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, e => { e.preventDefault(); drop.dataset.drag = '1'; });
+  for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preventDefault(); delete drop.dataset.drag; });
+  drop.addEventListener('drop', e => readFile(e.dataTransfer?.files?.[0]));
+  for (const c of [front.input, up.input, massIn]) c.onchange = () => raw && recompute(false);
+  cancel.onclick = () => { raw = null; model = null; editor.classList.add('hidden'); say(current ? 'Import annulé : le robot actif est conservé.' : 'Import annulé.'); };
+  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); await storeModel({ ...model, mass: (+massIn.value || 454) / 1000 }); location.reload(); };
+  if (globalThis.ResizeObserver) new ResizeObserver(() => model && draw()).observe(canvas);
 }

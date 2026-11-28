@@ -112,20 +112,38 @@ export function stepMatch(m, dt, puck) {
   return ev;
 }
 
+// Réglages de l'IA (27/11/2026), appris par auto-jeu sur le vrai moteur de jeu avec le robot importé (méthode CEM, voir PROJECT_CONTEXT.md) :
+// attaque réglée en 1v1 (10 générations), défenseur réglé en 2v2 (8 générations). Valeurs d'origine entre parenthèses.
+// Distances en unités de terrain (× arena.unit), angles en rad.
+export const AI_TUNING = {
+  throttleMax: 0.81,   // gaz du niveau 10 (0,6) ; le niveau 1 reste à 0,3
+  behind: 2.53,        // distance du point d'approche derrière le palet (2,2)
+  push: 2.58,          // distance de poussée au-delà du palet vers le but (2,0)
+  alongMin: 0.48,     // palet en avant d'au moins ceci pour foncer droit (0,5)
+  latMax: 1.52,       // écart latéral maximal pour foncer droit (1,4)
+  nearSlow: 0.8,     // facteur de gaz près du palet (0,8)
+  nearDist: 3.76,      // distance « près du palet » (3,0)
+  gain: 1.52,          // gain de braquage (0,9)
+  angCut: 1.33,        // angle au-delà duquel le robot ne roule plus (1,2)
+  guardThr: 0.59,      // gaz relatif du défenseur (0,8)
+  guardX: 0.47,        // suivi latéral du palet par le défenseur (0,5)
+  guardSp: 4.36,       // écart entre défenseurs (4,0)
+  guardZ: 0.41,        // position du défenseur, fraction de la longueur depuis son but (0,32)
+  guardLim: 1.85,      // marge latérale du défenseur par rapport aux murs (2,0)
+};
+
 // Difficulté de l'IA, de 1 (débutant) à 10 (expert) : vitesse maximale, délai de réaction (s), erreur de visée (rad)
 // et approche « derrière le palet » (smart) à partir du niveau 6. Réglé par mesures (voir PROJECT_CONTEXT.md) : le gain de
-// vitesse est régulier de 0,3 à 0,6, puis la poussée sature et le contrôle du palet se dégrade ; l'anticipation du palet
-// faisait perdre ; l'approche derrière le palet compte en 2v2/3v3.
+// vitesse est régulier de 0,3 à AI_TUNING.throttleMax ; l'anticipation du palet faisait perdre ; l'approche derrière le palet compte en 2v2.
 export function aiProfile(level) {
   const l = Math.min(10, Math.max(1, Math.round(Number.isFinite(level) ? level : 5))), t = (l - 1) / 9;
-  return { throttle: 0.3 + 0.3 * t, delay: 0.3 * (1 - t), noise: 0.35 * (1 - t), smart: l >= 6 };
+  return { throttle: 0.3 + (AI_TUNING.throttleMax - 0.3) * t, delay: 0.3 * (1 - t), noise: 0.35 * (1 - t), smart: l >= 6 };
 }
 
 // IA minimale : le robot le plus proche du palet l'attaque (il se place derrière le palet, sur l'axe
 // palet -> but adverse, puis fonce), les autres défendent entre le palet et leur but.
 // Renvoie {f,t} dans la convention du jeu : f < 0 = rouler crochets en avant ; t > 0 = tourner à droite
 // (yaw négatif). self = {x,z,fx,fz} (fx,fz = direction des crochets).
-const NEAR_PUCK_SLOW = 0.8;
 export function aiCommand({ self, team, slot, n, role, puck, arena, profile = aiProfile(10), aimNoise = 0 }) {
   const attack = team === 0 ? -1 : 1, own = -attack, u = arena.unit || 1;   // u : échelle des distances (1 = ancien terrain)
   let tx, tz;
@@ -136,17 +154,17 @@ export function aiCommand({ self, team, slot, n, role, puck, arena, profile = ai
     const rx = px - self.x, rz = pz - self.z;
     const along = rx * dx + rz * dz, lateral = Math.abs(rx * dz - rz * dx);
     if (!profile.smart) { tx = px; tz = pz; }                                  // débutant : fonce droit sur le palet
-    else if (along > 0.5 * u && lateral < 1.4 * u) { tx = px + dx * 2 * u; tz = pz + dz * 2 * u; }
+    else if (along > AI_TUNING.alongMin * u && lateral < AI_TUNING.latMax * u) { tx = px + dx * AI_TUNING.push * u; tz = pz + dz * AI_TUNING.push * u; }
     else {
       // point d'approche derrière le palet, ramené dans le ring ; si on y est déjà (palet collé à un mur), on attaque le palet
-      const sx = Math.max(-arena.width / 2 + u, Math.min(arena.width / 2 - u, px - dx * 2.2 * u));
-      const sz = Math.max(-arena.length / 2 + u, Math.min(arena.length / 2 - u, pz - dz * 2.2 * u));
+      const sx = Math.max(-arena.width / 2 + u, Math.min(arena.width / 2 - u, px - dx * AI_TUNING.behind * u));
+      const sz = Math.max(-arena.length / 2 + u, Math.min(arena.length / 2 - u, pz - dz * AI_TUNING.behind * u));
       if (Math.hypot(sx - self.x, sz - self.z) < 0.8 * u) { tx = px; tz = pz; } else { tx = sx; tz = sz; }
     }
   } else {
-    const lim = arena.width / 2 - 2 * u;
-    tx = Math.max(-lim, Math.min(lim, puck.x * 0.5 + (slot - (n - 1) / 2) * 4 * u));
-    tz = own * arena.length * 0.32;
+    const lim = arena.width / 2 - AI_TUNING.guardLim * u;
+    tx = Math.max(-lim, Math.min(lim, puck.x * AI_TUNING.guardX + (slot - (n - 1) / 2) * AI_TUNING.guardSp * u));
+    tz = own * arena.length * AI_TUNING.guardZ;
   }
   tx = Math.max(-arena.width / 2 + u, Math.min(arena.width / 2 - u, tx));
   tz = Math.max(-arena.length / 2 + u, Math.min(arena.length / 2 - u, tz));
@@ -155,10 +173,10 @@ export function aiCommand({ self, team, slot, n, role, puck, arena, profile = ai
   // angle signé (yaw positif = de +z vers +x) entre les crochets et la cible
   const ang = Math.atan2(self.fz * dx - self.fx * dz, self.fx * dx + self.fz * dz) + aimNoise;
   // t est une vitesse de rotation demandée (le robot l'asservit) : un simple gain proportionnel sur l'angle suffit, sans dépassement
-  const t = Math.max(-1, Math.min(1, -0.9 * ang));
+  const t = Math.max(-1, Math.min(1, -AI_TUNING.gain * ang));
   // près du palet on ralentit : à pleine vitesse le nez le renvoie au lieu de le conduire
-  const near = role === 'chase' && Math.hypot(puck.x - self.x, puck.z - self.z) < 3 * u ? NEAR_PUCK_SLOW : 1;
-  const f = -(Math.abs(ang) > 1.2 ? 0 : (1 - Math.abs(ang) / 1.2) * (role === 'chase' ? 1 : 0.8)) * profile.throttle * near;
+  const near = role === 'chase' && Math.hypot(puck.x - self.x, puck.z - self.z) < AI_TUNING.nearDist * u ? AI_TUNING.nearSlow : 1;
+  const f = -(Math.abs(ang) > AI_TUNING.angCut ? 0 : (1 - Math.abs(ang) / AI_TUNING.angCut) * (role === 'chase' ? 1 : AI_TUNING.guardThr)) * profile.throttle * near;
   return { f, t };
 }
 
