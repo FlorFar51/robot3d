@@ -1,0 +1,463 @@
+diff --git a/PROJECT_CONTEXT.md b/PROJECT_CONTEXT.md
+index 1164834..cd33fbe 100644
+--- a/PROJECT_CONTEXT.md
++++ b/PROJECT_CONTEXT.md
+@@ -12,6 +12,9 @@ Projet web sans build ni `package.json`. Three.js 0.181.1 et Rapier 0.19.3 sont
+ | `main.js` | Tout le jeu : réglages, monde Rapier, robots, laboratoire, hockey, contrôles, boucle. |
+ | `hockey.js` | **Nouveau.** Règles du hockey en logique pure (terrain, départs, buts, match, IA). Seul fichier ajouté, car il est testable sans navigateur. |
+ | `hockey.test.js` | **Nouveau.** 14 tests unitaires : `node --test hockey.test.js` (Node 20+, aucune dépendance). |
++| `robots.js` | **Ajouté (01/12/2026).** Catalogue des robots choisissables par joueur : `formula` (Formula_Hockey.step, défaut et référence des essais IA), `robotA` (robotA.glb), `param` (modèle paramétrique), `custom` (robot importé par l'utilisateur). Les préréglages sont lus une fois puis gardés dans IndexedDB (clé `preset:<id>:1` ; incrémenter `CACHE_V` si la lecture change). |
++| `i18n.js` | **Ajouté (01/12/2026).** Langue FR / PT-BR : traduit le DOM à partir d'un dictionnaire (le code garde ses textes français). |
++| `i18n.test.js` | **Ajouté.** 5 tests : `node --test i18n.test.js`. |
+ | `style.css` | Styles (non modifié). |
+ 
+ Flux : `index.html` → `main.js` lit les réglages dans l'URL (`?mode=human|ai|hockey&clé=valeur…`) → crée le monde et les robots → `start()` → `loop()`. Les réglages se changent dans le menu puis s'appliquent au prochain lancement (la page se recharge avec les réglages en paramètres d'URL).
+@@ -270,3 +273,12 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
+ - Défaut « l'IA ne s'active que si on la touche ou après un but » : reproduit dans le vrai navigateur (Chromium headless + WebGL), IA contre IA en 2v2 : un défenseur restait garé 91 % du temps (0,6 m parcourus en 40 s). C'est le rôle de défenseur (position fixe près de son but, zone morte de 20 cm). Après correction : 77 % pour le plus immobile, 1,4 m parcourus ; en 1v1 les deux robots sont actifs en permanence (14-16 m en 35 s). Un défenseur qui avance avec le palet (`guardK` 0,15 à 0,6) bouge davantage mais perd plus (35-45 % de victoires) : compromis non tranché.
+ - Méthode de test navigateur : paquet npm `@sparticuz/chromium` (Chromium embarqué) + `puppeteer-core`, serveur local qui remplace les deux imports Internet (Three.js, Rapier) par les copies de `node_modules` et expose `window.__dbg` (robots, match, réglages) ; lancer avec `AWS_EXECUTION_ENV=AWS_Lambda_nodejs20.x` et `--use-angle=swiftshader`. Le rendu logiciel tourne à ~6 images/s : la simulation avance moins vite que le temps réel, ce qui ne change pas les mesures en temps de jeu simulé. Chaque test de comportement doit se faire dans cette configuration (`mode=hockey`), pas dans un simulateur à `aiMode` vrai.
+ 
++## Choix du robot par joueur et langue (01/12/2026)
++- **Robot par joueur** : paramètre d'URL `robots=a,b,c,d` (dans l'ordre des robots : bleu 1, rouge 1, bleu 2, rouge 2), un sélecteur par joueur dans le menu Hockey. Défaut : `formula`. `main.js` charge un modèle par choix distinct ; `createRobot(team,color,spawn,robotModel,settings)` reçoit le modèle et une copie des réglages propre au robot (`R.S`, `R.model`, `R.chassisSize`) ; `tuneRobot` et `driveRobot` les relisent. Le robot 0 reste la référence des réglages globaux (caméra, diagnostic, IA). Limite connue : `thinkAI` et la caméra ne lisent que `settings.aiLevel/teamSize/unit` et le robot 0, donc aucune dimension globale n'est utilisée pour les autres robots.
++- **Formula Hockey** : rôles de l'import automatique conservés ; seules les pièces `Front_Rampa v4` et `Fibra_Carbono_Rampa v2` sont ignorées. Résultat (mesuré) : 164 × 171 mm, 2 roues Ø 59 mm, 72 enveloppes, aucun défaut au contrôle Micro. Masse fixée à 454 g.
++- **Robot importé** : la carte d'import ne concerne que le robot de l'utilisateur ; après « Utiliser ce robot », il est choisi pour le joueur 1 (`custom`).
++- **Test IA** : utilise le robot du joueur 1, donc Formula Hockey par défaut. L'entraînement/les mesures d'IA des sections précédentes ont été faits avec un autre robot et ne sont PAS refaits.
++- **Langue** : `fr` (source) ou `pt-BR`. Défaut = langue de l'appareil (`pt*` → PT, sinon FR) ; le choix manuel (bouton FR/PT en haut à droite) est mémorisé dans `localStorage.robotPushLabLang`. Un texte absent du dictionnaire reste en français. Pour traduire un nouveau texte : ajouter la clé française dans `PT` (modèle `{x}` pour une valeur variable). `hud-hockey.html` (prototype non utilisé) n'est pas traduit.
++- **Vérifié** (Chromium headless, imports Internet redirigés vers les copies npm) : menu, partie 1v1 avec deux modèles différents (dimensions et roues propres à chaque robot), mode Test IA, cache IndexedDB (7,0 s puis 2,7 s), robot importé + robot paramétrique dans la même partie, interface en PT-BR (262 textes comparés FR/PT : 10 identiques par nature), retour exact en FR, textes écrits dynamiquement par le jeu, console sans erreur. Tests Node : 5 (langue/robots), 47 existants, 15 d'import avec dépendances.
++- **Non vérifié** : appareil réel (Safari/iOS, Android), CDN réels (esm.sh, jsDelivr), hébergement GitHub Pages, parties jouées jusqu'au bout avec robots différents, qualité de l'IA avec Formula Hockey, relecture des traductions par un lecteur natif.
++
+diff --git a/i18n.js b/i18n.js
+new file mode 100644
+index 0000000..0ca7700
+--- /dev/null
++++ b/i18n.js
+@@ -0,0 +1,166 @@
++// Langue de l'interface : français (texte source du code) ou portugais du Brésil.
++// Principe : le code garde ses textes français ; ce module traduit les nœuds texte et attributs du DOM (au chargement, puis à chaque changement de l'interface)
++// à partir du dictionnaire ci-dessous. Une clé contenant {x} est un modèle : {x} capture une valeur recopiée telle quelle.
++// Un texte absent du dictionnaire reste en français (jamais de texte vide ni de clé affichée).
++const PT = {
++  // --- menu ---
++  'Hockey de robots et laboratoire de physique.': 'Hóquei de robôs e laboratório de física.',
++  'Hockey': 'Hóquei', 'Format': 'Formato', 'Solo': 'Solo', 'Joueurs humains': 'Jogadores humanos',
++  'Difficulté de l’IA': 'Dificuldade da IA', 'Palet remis au centre après un but': 'Disco volta ao centro após um gol',
++  'Jouer au hockey': 'Jogar hóquei',
++  'Solo : vous seul, sans adversaire (1v0). En Automatique, le joueur 1 joue au clavier A ou à la manette 1, le joueur 2 aux flèches ou à la manette 2. Les autres réglages sont dans Configuration.':
++    'Solo: só você, sem adversário (1v0). Em Automático, o jogador 1 joga com o teclado A ou o controle 1, e o jogador 2 com as setas ou o controle 2. Os demais ajustes estão em Configuração.',
++  'Laboratoire': 'Laboratório', 'Test manuel': 'Teste manual', 'Test IA': 'Teste de IA', 'Configuration': 'Configuração', 'Commandes': 'Comandos',
++  'Tests libres, palets multiples et diagnostic physique.': 'Testes livres, vários discos e diagnóstico físico.',
++  'Robot, arène et match. Les réglages s’appliquent au prochain lancement.': 'Robô, arena e partida. Os ajustes valem a partir do próximo início.',
++  'Terminé': 'Concluído', 'Valeurs par défaut': 'Valores padrão', 'Exporter la config': 'Exportar a configuração',
++  'Config copiée': 'Configuração copiada', 'Copie manuelle': 'Cópia manual',
++  'Configure le clavier et la manette.': 'Configura o teclado e o controle.',
++  'Format du match': 'Formato da partida', 'Un joueur de moins': 'Um jogador a menos', 'Un joueur de plus': 'Um jogador a mais',
++  'Rechercher un réglage': 'Buscar um ajuste', 'La configuration exportée apparaîtra ici.': 'A configuração exportada aparecerá aqui.',
++  'Tableau de score': 'Placar', 'Retour au menu': 'Voltar ao menu', 'Langue': 'Idioma',
++  'Chargement du moteur et du robot…': 'Carregando o motor e o robô…',
++  'Air': 'No ar', 'pouce': 'polegada', 'Raideur suspension': 'Rigidez da suspensão',
++  'Mode solo (1v0) : joueur 1 seul, sans adversaire (1 = oui)': 'Modo solo (1v0): só o jogador 1, sem adversário (1 = sim)',
++  'Joueurs humains (clavier / manettes ; le reste = IA)': 'Jogadores humanos (teclado / controles; o resto = IA)',
++  'Difficulté de l’IA (1 = débutant, 10 = expert)': 'Dificuldade da IA (1 = iniciante, 10 = especialista)',
++  'Durée du match (règlement : 5 min, sans périodes, temps effectif)': 'Duração da partida (regulamento: 5 min, sem períodos, tempo efetivo)',
++  'Score pour gagner (0 = aucun : le règlement ne fixe que la durée)': 'Pontuação para vencer (0 = nenhuma: o regulamento só fixa a duração)',
++  'Palet remis au centre après un but (1 = oui, 0 = non : il reste en place)': 'Disco volta ao centro após um gol (1 = sim, 0 = não: fica onde está)',
++  'Délai remise en jeu': 'Atraso para reiniciar o jogo', 'Diamètre du palet': 'Diâmetro do disco', 'Masse du palet': 'Massa do disco',
++  'Rebond du palet': 'Quique do disco', 'Friction/glissement du palet': 'Atrito/deslize do disco',
++  // --- joueurs et robots ---
++  'Joueur {n}': 'Jogador {n}', 'Commande du joueur {n}': 'Controle do jogador {n}',
++  'Robot bleu {n}': 'Robô azul {n}', 'Robot rouge {n}': 'Robô vermelho {n}', 'Robot': 'Robô',
++  'Automatique': 'Automático', 'Clavier A · Z S Q D': 'Teclado A · Z S Q D', 'Clavier B · flèches': 'Teclado B · setas',
++  'Manette {n} · {x}': 'Controle {n} · {x}', 'Manette {n} (non détectée)': 'Controle {n} (não detectado)',
++  'Formula Hockey': 'Formula Hockey', 'Robot A': 'Robô A', 'Modèle paramétrique': 'Modelo paramétrico', 'Robot importé': 'Robô importado',
++  // --- commandes ---
++  'Aucune manette détectée': 'Nenhum controle detectado', 'Branche ta manette puis appuie sur un bouton.': 'Conecte seu controle e aperte um botão.',
++  'Manette connectée': 'Controle conectado', 'Manette': 'Controle', 'Clavier': 'Teclado',
++  'Clique sur une touche puis presse la nouvelle touche.': 'Clique em uma tecla e depois aperte a nova tecla.',
++  'Avancer': 'Avançar', 'Reculer': 'Recuar', 'Tourner à gauche': 'Girar à esquerda', 'Tourner à droite': 'Girar à direita',
++  'Réinitialiser': 'Redefinir', 'Caméra': 'Câmera', 'Diagnostic': 'Diagnóstico',
++  'Clique sur une commande puis déplace un axe ou appuie sur un bouton.': 'Clique em um comando e mova um eixo ou aperte um botão.',
++  'Avance / recul': 'Frente / ré', 'Rotation': 'Rotação', 'Axe {n}': 'Eixo {n}', 'Bouton {n}': 'Botão {n}', 'Bouton': 'Botão',
++  'Inverser avance / recul': 'Inverter frente / ré', 'Inverser la rotation': 'Inverter a rotação', 'Test en direct': 'Teste ao vivo',
++  'Les réglages sont sauvegardés automatiquement.': 'Os ajustes são salvos automaticamente.',
++  'Réinitialiser toutes les commandes': 'Redefinir todos os comandos', 'Appuie…': 'Aperte…', 'En attente…': 'Aguardando…',
++  'Appuie sur la nouvelle touche du clavier.': 'Aperte a nova tecla do teclado.',
++  'Déplace l’axe dans le sens souhaité, sans toucher les autres sticks.': 'Mova o eixo no sentido desejado, sem tocar nos outros analógicos.',
++  'Appuie sur le bouton de manette à affecter.': 'Aperte o botão do controle a atribuir.',
++  'Commandes par défaut restaurées.': 'Comandos padrão restaurados.',
++  'Axe {n} affecté. La position de repos est calibrée.': 'Eixo {n} atribuído. A posição de repouso foi calibrada.',
++  '{x} affecté et sauvegardé.': '{x} atribuído e salvo.',
++  // --- en jeu ---
++  'Vitesse': 'Velocidade', 'Roues au sol': 'Rodas no chão', 'État': 'Estado', 'Sol': 'Solo', 'Renversé': 'Capotado', 'Oui': 'Sim', 'Non': 'Não',
++  'Palets': 'Discos', 'Bleu': 'Azul', 'Rouge': 'Vermelho', '‹ Menu': '‹ Menu', 'Réglages': 'Ajustes', 'CAM': 'CÂM', 'DIAG': 'DIAG',
++  'Iso': 'Iso', 'Latérale': 'Lateral', 'Derrière le but': 'Atrás do gol', 'Suivi': 'Seguimento',
++  'Victoire équipe bleue': 'Vitória da equipe azul', 'Victoire équipe rouge': 'Vitória da equipe vermelha',
++  'Égalité : mort subite': 'Empate: morte súbita', 'Mort subite': 'Morte súbita',
++  'But · équipe bleue': 'Gol · equipe azul', 'But · équipe rouge': 'Gol · equipe vermelha', 'Remise en jeu': 'Reinício de jogo',
++  // --- réglages ---
++  'Longueur des crochets avant': 'Comprimento dos ganchos dianteiros', 'Longueur de la base bleue': 'Comprimento da base azul', 'Largeur de la base bleue': 'Largura da base azul',
++  'Diamètre des palets': 'Diâmetro dos discos', 'Nombre de palets': 'Número de discos', 'Poids du châssis': 'Peso do chassi',
++  'Amortissement linéaire': 'Amortecimento linear', 'Amortissement rotation': 'Amortecimento de rotação', 'Friction du châssis': 'Atrito do chassi',
++  'Amortissement de la suspension': 'Amortecimento da suspensão', 'Adhérence des roues': 'Aderência das rodas', 'Vitesse maximale': 'Velocidade máxima',
++  'Accélération maximale': 'Aceleração máxima', 'Force rotation joueur': 'Força de rotação do jogador',
++  'Centre de gravité hauteur (− bas, + haut)': 'Centro de gravidade, altura (− baixo, + alto)',
++  'Centre de gravité avant/arrière (− arrière, + vers le nez)': 'Centro de gravidade frente/trás (− trás, + rumo ao nariz)',
++  'Largeur du terrain': 'Largura do campo', 'Longueur du terrain': 'Comprimento do campo', 'Largeur des buts': 'Largura dos gols',
++  'Format : robots par équipe (1 = 1v1, 2 = 2v2)': 'Formato: robôs por equipe (1 = 1v1, 2 = 2v2)',
++  'Nez arrondi : rayon du creux': 'Nariz arredondado: raio da cavidade', 'Nez arrondi : profondeur du creux (≤ ½ palet)': 'Nariz arredondado: profundidade da cavidade (≤ ½ disco)',
++  'Coins du ring : rayon (règlement : 0,12 à 0,15 m)': 'Cantos do ringue: raio (regulamento: 0,12 a 0,15 m)',
++  'Caméra latérale : hauteur': 'Câmera lateral: altura', 'Caméra latérale : éloignement du ring': 'Câmera lateral: distância do ringue',
++  'Caméra latérale : angle (rotation horizontale)': 'Câmera lateral: ângulo (rotação horizontal)',
++  'Caméra derrière le but : hauteur': 'Câmera atrás do gol: altura', 'Caméra derrière le but : éloignement': 'Câmera atrás do gol: distância',
++  'Caméra derrière le but : angle (rotation horizontale)': 'Câmera atrás do gol: ângulo (rotação horizontal)',
++  'Caméra de suivi : hauteur': 'Câmera de seguimento: altura', 'Caméra de suivi : éloignement du robot': 'Câmera de seguimento: distância do robô',
++  'Caméra de suivi : angle autour du robot (0 = côté crochets)': 'Câmera de seguimento: ângulo em torno do robô (0 = lado dos ganchos)',
++  'Match – Hockey': 'Partida – Hóquei', 'Terrain – Hockey Micro (un seul ring, quel que soit le format)': 'Campo – Hóquei Micro (um único ringue, qualquer que seja o formato)',
++  'Palet – Hockey': 'Disco – Hóquei', 'Robot Micro (454 g, 20 × 20 cm maximum)': 'Robô Micro (454 g, 20 × 20 cm no máximo)',
++  'Nez arrondi (règlement §2.8.5 et 2.8.6)': 'Nariz arredondado (regulamento §2.8.5 e 2.8.6)', 'Caméra latérale – Hockey': 'Câmera lateral – Hóquei',
++  'Caméra derrière le but – Hockey': 'Câmera atrás do gol – Hóquei', 'Caméra de suivi': 'Câmera de seguimento', 'Moteurs': 'Motores',
++  'Suspension et roues': 'Suspensão e rodas', 'Physique': 'Física', 'Palets – laboratoire': 'Discos – laboratório',
++  'creux plus profond que la moitié du palet': 'cavidade mais profunda que a metade do disco',
++  'Valeurs réelles mesurées en simulation (robot Micro 454 g, 2 roues motrices) : l\'accélération annoncée n\'est jamais atteinte (régulation en vitesse + traction).':
++    'Valores reais medidos na simulação (robô Micro 454 g, 2 rodas motrizes): a aceleração anunciada nunca é atingida (regulação de velocidade + tração).',
++  'Valeurs réelles mesurées : accélération ≈ {a} m/s² (annoncée {b}), vitesse ≈ {c} m/s (annoncée {d})': 'Valores reais medidos: aceleração ≈ {a} m/s² (anunciada {b}), velocidade ≈ {c} m/s (anunciada {d})',
++  'Hors règlement Micro : {x}': 'Fora do regulamento Micro: {x}', 'Conforme au règlement Hockey Micro (15/01/2024)': 'Conforme ao regulamento Hóquei Micro (15/01/2024)',
++  // --- import du robot ---
++  'Utilise ton propre robot en 3D à la place du modèle paramétrique.': 'Use seu próprio robô em 3D no lugar do modelo paramétrico.',
++  'Revenir au robot paramétrique': 'Voltar ao robô paramétrico', 'Remplacer par un autre fichier': 'Trocar por outro arquivo', 'Choisir un fichier': 'Escolher um arquivo',
++  'ou le glisser-déposer ici': 'ou arraste e solte aqui', 'Aperçu du robot vu de dessus': 'Prévia do robô vista de cima', 'Dimensions': 'Dimensões',
++  'Unité du fichier': 'Unidade do arquivo', 'Inverser l’avant': 'Inverter a frente', 'La flèche orange de l’aperçu indique l’avant.': 'A seta laranja da prévia indica a frente.',
++  'Retourner haut / bas': 'Virar de cima para baixo', 'À utiliser si le robot apparaît à l’envers.': 'Use se o robô aparecer de cabeça para baixo.',
++  'Masse en grammes': 'Massa em gramas', 'Masse': 'Massa', 'Pièces': 'Peças', 'Pièces ({n})': 'Peças ({n})', 'Rôle de {x}': 'Função de {x}',
++  'Utiliser ce robot': 'Usar este robô', 'Annuler': 'Cancelar', 'Robot actif': 'Robô ativo', 'Roue': 'Roda', 'Châssis': 'Chassi', 'Avant': 'Frente', 'Ignorer': 'Ignorar', 'Auto': 'Auto',
++  'Aucun robot importé : le modèle paramétrique est utilisé.': 'Nenhum robô importado: o modelo paramétrico está em uso.',
++  'Conforme au gabarit Micro (20 × 20 cm, 454 g)': 'Conforme ao gabarito Micro (20 × 20 cm, 454 g)',
++  'Lecture de {x}…': 'Lendo {x}…', 'Enregistrement…': 'Salvando…', 'Import annulé.': 'Importação cancelada.',
++  'Import annulé : le robot actif est conservé.': 'Importação cancelada: o robô ativo foi mantido.',
++  'Fichier illisible ou format non pris en charge ({x}).': 'Arquivo ilegível ou formato não suportado ({x}).',
++  'Format .{x} non pris en charge': 'Formato .{x} não suportado', 'Fichier CAO illisible ou vide': 'Arquivo CAD ilegível ou vazio',
++  'Aucun maillage dans le fichier': 'Nenhuma malha no arquivo', 'Lecteur STEP indisponible (réseau)': 'Leitor STEP indisponível (rede)',
++  'Aucune paire de roues détectée : tout est traité comme châssis.': 'Nenhum par de rodas detectado: tudo é tratado como chassi.',
++  'Aucune partie châssis': 'Nenhuma peça de chassi', 'Roues non détectées : orientation estimée sur les dimensions.': 'Rodas não detectadas: orientação estimada pelas dimensões.',
++  'Avant incertain (roues au milieu) : utilise « Inverser l\'avant » si besoin.': 'Frente incerta (rodas no meio): use « Inverter a frente » se necessário.',
++  '{n} roues détectées (Ø {d} mm).': '{n} rodas detectadas (Ø {d} mm).', '{n} roue détectée (Ø {d} mm).': '{n} roda detectada (Ø {d} mm).',
++  '{n} roues': '{n} rodas', '{n} roue': '{n} roda', '{n} enveloppes de collision': '{n} envoltórias de colisão',
++};
++const STORE = 'robotPushLabLang', ATTRS = ['aria-label', 'placeholder', 'title', 'alt'];
++const EXACT = new Map(Object.entries(PT)), PAT = [];
++const esc = s => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
++for (const [k, v] of EXACT) if (/\{\w+\}/.test(k)) { EXACT.delete(k); PAT.push([new RegExp('^' + esc(k).replace(/\{(\w+)\}/g, '(?<$1>.+?)') + '$', 's'), v]); }
++
++export const tr = s => {
++  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), core = m[2];
++  if (!core || /^[\d\s.,:;+\-–/%·×≈Ø()]*$/.test(core)) return s;
++  let out = EXACT.get(core);
++  if (out === undefined) for (const [re, t] of PAT) { const g = re.exec(core); if (g) { out = t.replace(/\{(\w+)\}/g, (_, n) => g.groups[n]); break } }
++  return out === undefined ? s : m[1] + out + m[3];
++};
++export const detect = (langs = globalThis.navigator?.languages) => {
++  try { const s = localStorage.getItem(STORE); if (s === 'fr' || s === 'pt') return s } catch {}
++  for (const l of langs?.length ? langs : [globalThis.navigator?.language]) { const c = String(l || '').toLowerCase(); if (c.startsWith('pt')) return 'pt'; if (c.startsWith('fr')) return 'fr' }
++  return 'fr';
++};
++
++let lang = detect();
++const text = new WeakMap(), attr = new WeakMap();   // nœud/élément -> texte français d'origine et texte affiché
++const obs = typeof MutationObserver === 'undefined' ? null : new MutationObserver(recs => { obs.disconnect(); for (const r of recs) { if (r.type === 'characterData') doText(r.target); else if (r.type === 'attributes') doEl(r.target, r.attributeName); else r.addedNodes.forEach(walk) } watch() });
++const watch = () => obs.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
++
++function doText(n) {
++  const o = text.get(n), fr = o && n.data === o.shown ? o.fr : n.data, out = lang === 'pt' ? tr(fr) : fr;
++  if (out !== n.data) n.data = out;
++  if (out !== fr) text.set(n, { fr, shown: out }); else text.delete(n);
++}
++function doEl(el, a) {
++  const v = el.getAttribute(a); if (v == null) return;
++  const m = attr.get(el) || {}, o = m[a], fr = o && v === o.shown ? o.fr : v, out = lang === 'pt' ? tr(fr) : fr;
++  if (out !== v) el.setAttribute(a, out);
++  if (out !== fr) { m[a] = { fr, shown: out }; attr.set(el, m) } else if (o) delete m[a];
++}
++function walk(root) {
++  if (root.nodeType === 3) return doText(root);
++  if (root.nodeType !== 1) return;
++  if (!/^(SCRIPT|STYLE)$/.test(root.tagName)) for (const a of ATTRS) doEl(root, a);
++  for (const c of root.childNodes) if (!/^(SCRIPT|STYLE)$/.test(c.nodeName)) walk(c);
++}
++let titleFr = typeof document === 'undefined' ? '' : document.title;
++function apply() {
++  obs.disconnect(); document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'fr';
++  document.title = lang === 'pt' ? tr(titleFr) : titleFr;
++  walk(document.body); watch();
++  document.querySelectorAll('#langSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === lang)));
++}
++export function setLang(l) { lang = l; try { localStorage.setItem(STORE, l) } catch {} apply() }
++export const getLang = () => lang;
++
++function mount() {
++  const box = document.createElement('div'); box.id = 'langSwitch'; box.className = 'seg'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Langue');
++  for (const [l, name] of [['fr', 'FR'], ['pt', 'PT']]) { const b = document.createElement('button'); b.type = 'button'; b.dataset.l = l; b.textContent = name; b.lang = l === 'pt' ? 'pt-BR' : 'fr'; b.title = l === 'pt' ? 'Português (Brasil)' : 'Français'; b.onclick = () => setLang(l); box.append(b) }
++  document.body.append(box); apply();
++}
++if (typeof document !== 'undefined') { if (document.body) mount(); else addEventListener('DOMContentLoaded', mount); }
+diff --git a/i18n.test.js b/i18n.test.js
+new file mode 100644
+index 0000000..84dcb0e
+--- /dev/null
++++ b/i18n.test.js
+@@ -0,0 +1,36 @@
++import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
++import { tr, detect } from './i18n.js';
++import * as RB from './robots.js';
++const src = fs.readFileSync(new URL('./i18n.js', import.meta.url), 'utf8');
++const body = src.slice(src.indexOf('const PT = {'), src.indexOf('};', src.indexOf('const PT = {')));
++const entries = [...body.matchAll(/'((?:[^'\\]|\\.)*)':\s*'((?:[^'\\]|\\.)*)'/g)].map(m => [m[1], m[2]]);
++const ph = s => (s.match(/\{\w+\}/g) || []).sort().join();
++
++test('dictionnaire : aucune clé en double (la dernière écraserait la première sans erreur)', () => {
++  const seen = new Set(), dup = [];
++  for (const [k] of entries) { if (seen.has(k)) dup.push(k); seen.add(k) }
++  assert.ok(entries.length > 150); assert.deepEqual(dup, []);
++});
++test('dictionnaire : mêmes {variables} dans la clé et dans la traduction', () => {
++  for (const [k, v] of entries) assert.equal(ph(k), ph(v), k);
++});
++test('tr : texte exact, espaces conservés, modèle à variable, texte inconnu et nombres inchangés', () => {
++  assert.equal(tr('Avancer'), 'Avançar');
++  assert.equal(tr('  Avancer \n'), '  Avançar \n');
++  assert.equal(tr('Joueur 2'), 'Jogador 2');
++  assert.equal(tr('Robot rouge 1'), 'Robô vermelho 1');
++  assert.equal(tr('Manette 1 · Xbox Wireless'), 'Controle 1 · Xbox Wireless');
++  assert.equal(tr('Texte inconnu'), 'Texte inconnu');
++  assert.equal(tr('12,5 mm'), '12,5 mm');
++  assert.equal(tr('0:45'), '0:45'); assert.equal(tr(''), '');
++});
++test('detect : langue de l’appareil (pt* → pt, fr* → fr, autre → fr), première langue reconnue gagne', () => {
++  assert.equal(detect(['pt-BR', 'en']), 'pt'); assert.equal(detect(['pt-PT']), 'pt');
++  assert.equal(detect(['en-US', 'pt-BR']), 'pt'); assert.equal(detect(['fr-CA', 'pt']), 'fr');
++  assert.equal(detect(['en-US', 'de']), 'fr'); assert.equal(detect([]), 'fr');
++});
++test('robots : choix inconnu → Formula Hockey (référence) ; chaque choix a un libellé', () => {
++  assert.equal(RB.DEFAULT, 'formula'); assert.equal(RB.normalize('nimporte'), 'formula'); assert.equal(RB.normalize('robotA'), 'robotA'); assert.equal(RB.normalize(undefined), 'formula');
++  for (const id of RB.IDS) assert.ok(RB.LABELS[id]);
++  assert.ok(RB.IDS.includes('custom') && RB.IDS.includes('param'));
++});
+diff --git a/index.html b/index.html
+index 466d235..3d46484 100644
+--- a/index.html
++++ b/index.html
+@@ -8,6 +8,7 @@
+ <div class="line"><span>Format</span><div class="seg" role="group" aria-label="Format du match"><button type="button" data-n="solo" aria-pressed="false">Solo</button><button type="button" data-n="1" aria-pressed="true">1v1</button><button type="button" data-n="2" aria-pressed="false">2v2</button></div></div>
+ <div class="line soloHide"><span>Joueurs humains</span><div class="stepper"><button type="button" id="qHumMinus" aria-label="Un joueur de moins">−</button><output id="qHumans">1</output><button type="button" id="qHumPlus" aria-label="Un joueur de plus">+</button></div></div>
+ <div id="qDevices"></div>
++<div id="qRobots"></div>
+ <div class="line col soloHide"><label for="qAi">Difficulté de l’IA</label><div class="rangeLine"><input id="qAi" type="range" min="1" max="10" step="1" value="5"><output id="qAiOut">5</output></div></div>
+ <div class="line"><label for="qReset">Palet remis au centre après un but</label><input id="qReset" type="checkbox" class="switch" role="switch" checked></div>
+ </div>
+@@ -17,7 +18,8 @@
+ <div class="group list"><button id="human" class="rowBtn">Test manuel</button><button id="ai" class="rowBtn">Test IA</button><button id="optionsOpen" class="rowBtn">Configuration</button><button id="commandsOpen" class="rowBtn">Commandes</button></div>
+ <small>Tests libres, palets multiples et diagnostic physique.</small></section>
+ </div></div>
+-<div id="options" class="hidden"><div class="optionsCard"><header class="sheetHead"><div><h2>Configuration <b>V20</b></h2><p>Robot, arène et match. Les réglages s’appliquent au prochain lancement.</p></div><button id="optionsClose" class="tinted">Terminé</button></header><input id="optionSearch" type="search" placeholder="Rechercher un réglage" aria-label="Rechercher un réglage" autocomplete="off"><div id="optionGrid"></div><div class="optionButtons"><button id="defaults" class="tinted">Valeurs par défaut</button><button class="exportConfig tinted">Exporter la config</button></div><textarea class="configExport hidden" readonly placeholder="La configuration exportée apparaîtra ici."></textarea></div></div><div id="commandsPanel" class="hidden"><div class="commandsCard"><header><div><h2>Commandes</h2><p>Configure le clavier et la manette.</p></div><button id="commandsClose">Terminé</button></header><div class="padStatus" id="padStatus"><i></i><div><b>Aucune manette détectée</b><small>Branche ta manette puis appuie sur un bouton.</small></div></div><div class="commandColumns"><section><h3>Clavier</h3><p>Clique sur une touche puis presse la nouvelle touche.</p><div class="commandRows"><div><span>Avancer</span><button data-keybind="forward">Z</button></div><div><span>Reculer</span><button data-keybind="back">S</button></div><div><span>Tourner à gauche</span><button data-keybind="left">Q</button></div><div><span>Tourner à droite</span><button data-keybind="right">D</button></div><div><span>Réinitialiser</span><button data-keybind="reset">R</button></div><div><span>Caméra</span><button data-keybind="camera">C</button></div><div><span>Diagnostic</span><button data-keybind="diag">V</button></div></div></section><section><h3>Manette</h3><p>Clique sur une commande puis déplace un axe ou appuie sur un bouton.</p><div class="commandRows"><div><span>Avance / recul</span><button data-axis="throttle">Axe 3</button></div><div><span>Rotation</span><button data-axis="steering">Axe 1</button></div><div><span>Réinitialiser</span><button data-padbutton="reset">Bouton 1</button></div><div><span>Caméra</span><button data-padbutton="camera">Bouton 2</button></div><div><span>Diagnostic</span><button data-padbutton="diag">Bouton 3</button></div></div><div class="invertOptions"><label><input id="invertThrottle" type="checkbox"> Inverser avance / recul</label><label><input id="invertSteering" type="checkbox"> Inverser la rotation</label></div></section></div><div class="liveTest"><b>Test en direct</b><div><span>Avance / recul</span><meter id="throttleMeter" min="-1" max="1" low="-0.01" high="0.01" optimum="0" value="0"></meter><output id="throttleValue">0 %</output></div><div><span>Rotation</span><meter id="steeringMeter" min="-1" max="1" value="0"></meter><output id="steeringValue">0 %</output></div><small id="assignHint">Les réglages sont sauvegardés automatiquement.</small></div><button id="resetCommands">Réinitialiser toutes les commandes</button></div></div><div id="loading">Chargement de Rapier...</div><div id="hud"><h1>Robot Push Lab <small>V20</small></h1><div class="stats"><span>Vitesse <b id="speed">0.0</b> m/s</span><span>Roues au sol <b id="contacts">0/2</b></span><span>État <b id="state">Sol</b></span><span>Caméra <b id="camstate">Iso</b></span><span>Diagnostic <b id="diagstate">Oui</b></span><span>Palets <b id="puckCount">0</b></span></div></div>
++<div id="options" class="hidden"><div class="optionsCard"><header class="sheetHead"><div><h2>Configuration <b>V20</b></h2><p>Robot, arène et match. Les réglages s’appliquent au prochain lancement.</p></div><button id="optionsClose" class="tinted">Terminé</button></header><input id="optionSearch" type="search" placeholder="Rechercher un réglage" aria-label="Rechercher un réglage" autocomplete="off"><div id="optionGrid"></div><div class="optionButtons"><button id="defaults" class="tinted">Valeurs par défaut</button><button class="exportConfig tinted">Exporter la config</button></div><textarea class="configExport hidden" readonly placeholder="La configuration exportée apparaîtra ici."></textarea></div></div><div id="commandsPanel" class="hidden"><div class="commandsCard"><header><div><h2>Commandes</h2><p>Configure le clavier et la manette.</p></div><button id="commandsClose">Terminé</button></header><div class="padStatus" id="padStatus"><i></i><div><b>Aucune manette détectée</b><small>Branche ta manette puis appuie sur un bouton.</small></div></div><div class="commandColumns"><section><h3>Clavier</h3><p>Clique sur une touche puis presse la nouvelle touche.</p><div class="commandRows"><div><span>Avancer</span><button data-keybind="forward">Z</button></div><div><span>Reculer</span><button data-keybind="back">S</button></div><div><span>Tourner à gauche</span><button data-keybind="left">Q</button></div><div><span>Tourner à droite</span><button data-keybind="right">D</button></div><div><span>Réinitialiser</span><button data-keybind="reset">R</button></div><div><span>Caméra</span><button data-keybind="camera">C</button></div><div><span>Diagnostic</span><button data-keybind="diag">V</button></div></div></section><section><h3>Manette</h3><p>Clique sur une commande puis déplace un axe ou appuie sur un bouton.</p><div class="commandRows"><div><span>Avance / recul</span><button data-axis="throttle">Axe 3</button></div><div><span>Rotation</span><button data-axis="steering">Axe 1</button></div><div><span>Réinitialiser</span><button data-padbutton="reset">Bouton 1</button></div><div><span>Caméra</span><button data-padbutton="camera">Bouton 2</button></div><div><span>Diagnostic</span><button data-padbutton="diag">Bouton 3</button></div></div><div class="invertOptions"><label><input id="invertThrottle" type="checkbox"> Inverser avance / recul</label><label><input id="invertSteering" type="checkbox"> Inverser la rotation</label></div></section></div><div class="liveTest"><b>Test en direct</b><div><span>Avance / recul</span><meter id="throttleMeter" min="-1" max="1" low="-0.01" high="0.01" optimum="0" value="0"></meter><output id="throttleValue">0 %</output></div><div><span>Rotation</span><meter id="steeringMeter" min="-1" max="1" value="0"></meter><output id="steeringValue">0 %</output></div><small id="assignHint">Les réglages sont sauvegardés automatiquement.</small></div><button id="resetCommands">Réinitialiser toutes les commandes</button></div></div><div id="loading">Chargement du moteur et du robot…</div><div id="hud"><h1>Robot Push Lab <small>V20</small></h1><div class="stats"><span>Vitesse <b id="speed">0.0</b> m/s</span><span>Roues au sol <b id="contacts">0/2</b></span><span>État <b id="state">Sol</b></span><span>Caméra <b id="camstate">Iso</b></span><span>Diagnostic <b id="diagstate">Oui</b></span><span>Palets <b id="puckCount">0</b></span></div></div>
+ <div id="hockeyBoard" data-phase="play" data-banner="0" data-team="0" aria-label="Tableau de score"><div class="hb-bar"><div class="hb-plate b"><span class="hb-lab">Bleu</span><b class="hb-sc" id="hbS0">0</b></div><div class="hb-center"><span class="hb-clock" id="hbClock">0:00</span><span class="hb-lab" id="hbPeriod"></span></div><div class="hb-plate r"><b class="hb-sc" id="hbS1">0</b><span class="hb-lab">Rouge</span></div><div class="hb-banner" id="hbBanner" role="status"></div></div><div class="hb-count" id="hbCount" aria-hidden="true"><span id="hbCountN"></span></div></div>
+ <div id="gameNav"><button id="backToMenu" title="Retour au menu">‹ Menu</button><button id="gameCommands">Commandes</button><button id="gameSettings">Réglages</button></div><div id="mobile"><div id="joystick"><div id="stick"></div></div><div id="actions"><button id="cam">CAM</button><button id="diag">DIAG</button><button id="reset">R</button><button id="restart">N</button></div></div>
+-<script type="module" src="main.js?v=20261130-ai-v3"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
+\ No newline at end of file
++<script type="module" src="i18n.js"></script>
++<script type="module" src="main.js?v=20261201-robots-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
+\ No newline at end of file
+diff --git a/main.js b/main.js
+index 1a77994..560dff3 100644
+--- a/main.js
++++ b/main.js
+@@ -2,7 +2,8 @@ import * as THREE from "https://esm.sh/three@0.181.1";
+ import RAPIER from "https://esm.sh/@dimforge/rapier3d-compat@0.19.3";
+ import * as H from "./hockey.js?v=20261130-hockey-v8";
+ import * as RI from "./robotimport.js";
+-import * as RIUI from "./robotimport-ui.js?v=20261127-import-v1";
++import * as RIUI from "./robotimport-ui.js?v=20261201-robots-v1";
++import * as RB from "./robots.js";
+ await RAPIER.init();
+ const phone=matchMedia('(pointer:coarse)').matches||/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);document.body.classList.toggle('phone',phone);
+ // Hockey : adhérence latérale des roues (rigidité du frottement latéral Rapier). La valeur par défaut (1) laisse le robot glisser comme sur de la glace ;
+@@ -77,9 +78,13 @@ followCameraHeight:{label:'Caméra de suivi : hauteur',unit:'m',min:.2,max:3,ste
+ followCameraDistance:{label:'Caméra de suivi : éloignement du robot',unit:'m',min:.3,max:4,step:.05,value:1.2},
+ followCameraAngle:{label:'Caméra de suivi : angle autour du robot (0 = côté crochets)',unit:'°',min:-180,max:180,step:5,value:0}});
+ 
+-let settings=Object.fromEntries(Object.entries(SETTINGS_DEF).map(([k,v])=>[k,v.value]));const launchParams=new URLSearchParams(location.search);for(const key of Object.keys(settings))if(launchParams.has(key))settings[key]=Number(launchParams.get(key));settings.teamSize=Math.max(1,Math.min(2,Math.round(settings.teamSize)||1));settings.humanPlayers=Math.max(0,Math.min(2*settings.teamSize,Math.round(settings.humanPlayers)||0));if(settings.solo){settings.teamSize=1;settings.humanPlayers=1}const devices=(launchParams.get('devices')||'').split(',').filter(Boolean);Object.assign(settings,{"hookThickness":0.016,"aiForce":2,"aiSpin":0.25,"maxTurnRate":9,"hockeyPuckHeight":0.0127,"puckHeight":0.0127,"puckRestitution":0.4,"puckFriction":0.25,"gravity":-9.81,"restitution":0.02,"timestep":120,"baseHeight":0.04,"centerOfMassX":0,"wheelHeight":0.031,"wheelRadius":0.025,"suspensionRest":0.012,"wallHeight":0.18,"wallThickness":0.02,"goalDepth":0.18,"unit":0.1,"fieldGrow":0,"wheelWidth":0.02});
++let settings=Object.fromEntries(Object.entries(SETTINGS_DEF).map(([k,v])=>[k,v.value]));const launchParams=new URLSearchParams(location.search);for(const key of Object.keys(settings))if(launchParams.has(key))settings[key]=Number(launchParams.get(key));settings.teamSize=Math.max(1,Math.min(2,Math.round(settings.teamSize)||1));settings.humanPlayers=Math.max(0,Math.min(2*settings.teamSize,Math.round(settings.humanPlayers)||0));if(settings.solo){settings.teamSize=1;settings.humanPlayers=1}const devices=(launchParams.get('devices')||'').split(',').filter(Boolean),robotChoices=(launchParams.get('robots')||'').split(',').filter(Boolean);Object.assign(settings,{"hookThickness":0.016,"aiForce":2,"aiSpin":0.25,"maxTurnRate":9,"hockeyPuckHeight":0.0127,"puckHeight":0.0127,"puckRestitution":0.4,"puckFriction":0.25,"gravity":-9.81,"restitution":0.02,"timestep":120,"baseHeight":0.04,"centerOfMassX":0,"wheelHeight":0.031,"wheelRadius":0.025,"suspensionRest":0.012,"wallHeight":0.18,"wallThickness":0.02,"goalDepth":0.18,"unit":0.1,"fieldGrow":0,"wheelWidth":0.02});
+ // Robot importé (STEP, STL, OBJ, GLB…) : remplace le châssis et le nez paramétriques ; ses dimensions, son centre de gravité et sa masse écrasent les réglages.
+-const robotModel=await RIUI.loadStoredModel();if(robotModel){RI.applyToSettings(robotModel,settings);settings.mass=robotModel.mass}
++// Robot choisi par joueur (paramètre d'URL `robots`, dans l'ordre des robots). Le robot 0 reste la référence des réglages globaux (caméra, diagnostic).
++const storedModel=await RIUI.loadStoredModel(),hasCustom=!!storedModel,baseSettings={...settings},nRobots=launchParams.get('mode')==='hockey'?(settings.solo?1:2*settings.teamSize):1,choiceOf=i=>{const c=RB.normalize(robotChoices[i]);return c==='custom'&&!hasCustom?RB.DEFAULT:c},models={};
++for(const c of new Set(Array.from({length:nRobots},(_,i)=>choiceOf(i))))models[c]=await RB.loadRobot(c).catch(e=>{console.warn('Robot « '+c+' » indisponible, modèle paramétrique utilisé',e);return null});
++const modelOf=i=>models[choiceOf(i)]||null,settingsFor=m=>{const S={...baseSettings};if(m){RI.applyToSettings(m,S);S.mass=m.mass}S.compression=S.damping*.75;S.relaxation=S.damping;return S},robotModel=modelOf(0);
++if(robotModel){RI.applyToSettings(robotModel,settings);settings.mass=robotModel.mass}
+ settings.compression=settings.damping*.75;settings.relaxation=settings.damping;
+ let grid=document.querySelector('#optionGrid');if(!grid){grid=document.createElement('div');grid.id='optionGrid';const card=document.querySelector('#options .optionsCard');if(card)card.prepend(grid);else{const options=document.querySelector('#options');if(options)options.appendChild(grid)}}
+ const OPTION_GROUPS=[
+@@ -101,7 +106,7 @@ const realMotion=s=>({accel:Math.min(.95*s.acceleration,1.55*s.maxSpeed),speed:.
+ const motionNote=document.createElement('p');motionNote.id='motionCheck';motionNote.className='optionGroupTitle';
+ const updateMotionNote=()=>{const r=realMotion(settings);motionNote.textContent=`Valeurs réelles mesurées : accélération ≈ ${r.accel.toFixed(1)} m/s² (annoncée ${settings.acceleration}), vitesse ≈ ${r.speed.toFixed(1)} m/s (annoncée ${settings.maxSpeed})`};
+ const microNote=document.createElement('p');microNote.id='microCheck';microNote.className='optionGroupTitle';grid.before(microNote);const updateMicroCheck=()=>{const bad=H.microCheck(settings);microNote.textContent=bad.length?'Hors règlement Micro : '+bad.join(', '):'Conforme au règlement Hockey Micro (15/01/2024)'};
+-for(const [groupName,keys] of OPTION_GROUPS){const title=document.createElement('h3');title.className='optionGroupTitle';title.textContent=groupName;grid.appendChild(title);for(const key of keys){const def=SETTINGS_DEF[key];if(!def)continue;const row=document.createElement('div');row.className='option';row.innerHTML=`<label><span>${def.label}</span><output id="out-${key}">${settings[key]} ${def.unit}</output></label><input id="opt-${key}" type="range" min="${def.min}" max="${def.max}" step="${def.step}" value="${settings[key]}">`;grid.appendChild(row);const input=row.querySelector('input'),output=row.querySelector('output');input.addEventListener('input',()=>{settings[key]=Number(input.value);updateMicroCheck();updateMotionNote();output.textContent=`${key==='hockeyPuckMass'?Number(input.value).toFixed(3):input.value} ${def.unit}`})}if(groupName==='Moteurs'&&launchParams.get('mode')==='hockey'){updateMotionNote();grid.appendChild(motionNote)}}updateMicroCheck();RIUI.mountImportUI(document.querySelector('.optionsCard'),document.querySelector('#optionSearch'),robotModel);
++for(const [groupName,keys] of OPTION_GROUPS){const title=document.createElement('h3');title.className='optionGroupTitle';title.textContent=groupName;grid.appendChild(title);for(const key of keys){const def=SETTINGS_DEF[key];if(!def)continue;const row=document.createElement('div');row.className='option';row.innerHTML=`<label><span>${def.label}</span><output id="out-${key}">${settings[key]} ${def.unit}</output></label><input id="opt-${key}" type="range" min="${def.min}" max="${def.max}" step="${def.step}" value="${settings[key]}">`;grid.appendChild(row);const input=row.querySelector('input'),output=row.querySelector('output');input.addEventListener('input',()=>{settings[key]=Number(input.value);updateMicroCheck();updateMotionNote();output.textContent=`${key==='hockeyPuckMass'?Number(input.value).toFixed(3):input.value} ${def.unit}`})}if(groupName==='Moteurs'&&launchParams.get('mode')==='hockey'){updateMotionNote();grid.appendChild(motionNote)}}updateMicroCheck();RIUI.mountImportUI(document.querySelector('.optionsCard'),document.querySelector('#optionSearch'),storedModel,imported=>{if(imported)robotChoices[0]='custom';else robotChoices.forEach((c,i)=>{if(c==='custom')robotChoices[i]=RB.DEFAULT});const q=new URLSearchParams(launchQuery('menu'));q.delete('mode');location.search=q.toString()});
+ 
+ function exportCurrentConfig(button){
+  const payload={format:'Robot Push Lab configuration',version:6,exportedAt:new Date().toISOString(),settings:{...settings}};
+@@ -153,7 +158,7 @@ for(const z of [-arenaL/2,arenaL/2]){const side=(arenaW-goalGap)/2-rc;const wl=s
+ if(cr>0)for(const sx of [-1,1])for(const sz of [-1,1]){const n=6,cx=sx*(arenaW/2-rc),cz=sz*(arenaL/2-rc),rm=rc,len=2*rm*Math.tan(Math.PI/(4*n))+wallT;for(let k=0;k<n;k++){const a=(k+.5)/n*Math.PI/2,nx=sx*Math.cos(a),nz=sz*Math.sin(a),yaw=Math.atan2(-nz,nx);const w=staticBox([wallT,wallH,len],[cx+nx*rm,wallH/2,cz+nz*rm],0x274f68,{x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)});styleTransparentWall(w.mesh)}}}else{for(const v of [[0,-1.7,3.4,.05],[0,1.7,3.4,.05],[-1.7,0,.05,3.4],[1.7,0,.05,3.4]])staticBox([v[2],.2,v[3]],[v[0],.1,v[1]],0x274f68)}if(!hockeyMode){const angle=-.10;staticBox([.7,.032,.5],[.7,.038,.2],0x557d92,{x:Math.sin(angle/2),y:0,z:0,w:Math.cos(angle/2)})}
+ const chassisSize=[settings.baseWidth,settings.baseHeight,settings.baseLength];
+ const robots=[];
+-function createRobot(team,color,spawn){
++function createRobot(team,color,spawn,robotModel,settings){const chassisSize=[settings.baseWidth,settings.baseHeight,settings.baseLength];
+ const robotMesh=new THREE.Group(),base=robotModel?new THREE.Group():new THREE.Mesh(new THREE.BoxGeometry(...chassisSize),material(color));base.castShadow=true;robotMesh.add(base);
+ // Nez arrondi (règlement §2.8.5/2.8.6) : le contour sert à l'affichage, les mêmes polygones servent aux collisions.
+ const nose=H.scoopShape({baseWidth:settings.baseWidth,noseLength:settings.hookLength,puckDiameter:settings.hockeyPuckDiameter,radius:settings.scoopRadius,depth:settings.scoopDepth}),noseParts=H.noseParts(nose),noseY0=-settings.baseHeight/2-.0015,noseY1=noseY0+settings.hookThickness,noseZ0=settings.baseLength/2;
+@@ -168,8 +173,8 @@ for(const pts of robotModel.hulls){const d=RAPIER.ColliderDesc.convexHull(pts);i
+ function applyRobotMassProperties(){const inertia={x:Math.max(1e-5,settings.mass*(settings.baseHeight**2+settings.baseLength**2)/12),y:Math.max(1e-5,settings.mass*(settings.baseWidth**2+settings.baseLength**2)/12),z:Math.max(1e-5,settings.mass*(settings.baseWidth**2+settings.baseHeight**2)/12)};robot.setAdditionalMassProperties(settings.mass,{x:settings.centerOfMassX,y:settings.centerOfMassY,z:settings.centerOfMassZ},inertia,{x:0,y:0,z:0,w:1},true)}applyRobotMassProperties();
+ const vehicle=world.createVehicleController(robot),wheelPos=robotModel&&robotModel.wheels.length?robotModel.wheels.map(w=>({x:w.center[0],y:w.center[1]+settings.suspensionRest*.85,z:w.center[2],drive:true,radius:w.radius})):[{x:-(settings.baseWidth/2),y:-(settings.baseHeight/2)+settings.wheelHeight,z:0,drive:true},{x:(settings.baseWidth/2),y:-(settings.baseHeight/2)+settings.wheelHeight,z:hockeyMode?0:-(settings.baseLength*.32),drive:true}];for(const p of wheelPos)vehicle.addWheel(p,{x:0,y:-1,z:0},{x:1,y:0,z:0},settings.suspensionRest,p.radius??settings.wheelRadius);for(let i=0;i<vehicle.numWheels();i++){vehicle.setWheelSuspensionStiffness(i,settings.stiffness);vehicle.setWheelSuspensionCompression(i,settings.compression);vehicle.setWheelSuspensionRelaxation(i,settings.relaxation);vehicle.setWheelFrictionSlip(i,wheelPos[i].drive?settings.grip:Math.min(.65,settings.grip));if(hockeyMode)vehicle.setWheelSideFrictionStiffness(i,HOCKEY_SIDE_GRIP)}
+ const wheelMeshes=importedWheels.length?importedWheels:wheelPos.map(p=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(settings.wheelRadius,settings.wheelRadius,settings.wheelWidth,18),material(0x17202a));m.rotation.z=Math.PI/2;m.position.set(p.x,p.y,p.z);robotMesh.add(m);return m});
+-const R={team,robotMesh,base,robot,vehicle,wheelPos,wheelMeshes,imported:!!(robotModel&&importedWheels.length),spawn,applyRobotMassProperties,index:robots.length,slot:0,cmd:{f:0,t:0}};robots.push(R);return R}
+-if(hockeyMode){const n=settings.teamSize;for(let k=0;k<n;k++)for(const team of [0,1]){if(settings.solo&&team===1)continue;const pose=H.startPose(team,k,n,HA),R=createRobot(team,team===0?0x1aa4dc:0xe8553d,{x:pose.x,z:pose.z,q:{x:0,y:Math.sin(pose.yaw/2),z:0,w:Math.cos(pose.yaw/2)}});R.slot=k}}else createRobot(0,0x1aa4dc,{x:0,z:1,q:{x:0,y:1,z:0,w:0}});
++const R={team,S:settings,model:robotModel,chassisSize,robotMesh,base,robot,vehicle,wheelPos,wheelMeshes,imported:!!(robotModel&&importedWheels.length),spawn,applyRobotMassProperties,index:robots.length,slot:0,cmd:{f:0,t:0}};robots.push(R);return R}
++if(hockeyMode){const n=settings.teamSize;for(let k=0;k<n;k++)for(const team of [0,1]){if(settings.solo&&team===1)continue;const pose=H.startPose(team,k,n,HA),R=createRobot(team,team===0?0x1aa4dc:0xe8553d,{x:pose.x,z:pose.z,q:{x:0,y:Math.sin(pose.yaw/2),z:0,w:Math.cos(pose.yaw/2)}},modelOf(robots.length),settingsFor(modelOf(robots.length)));R.slot=k}}else createRobot(0,0x1aa4dc,{x:0,z:1,q:{x:0,y:1,z:0,w:0}},robotModel,settingsFor(robotModel));
+ const {robotMesh,base,robot,vehicle,wheelPos,wheelMeshes}=robots[0];
+ 
+ 
+@@ -178,7 +183,7 @@ if(!hockeyMode)for(let i=0;i<10;i++){const a=i/10*Math.PI*2,r=(5+(i%3)*2)*.1;cra
+ const pucks=[];if(!hockeyMode)for(let i=0;i<settings.puckCount;i++){const a=i/settings.puckCount*Math.PI*2,r=(4.5+(i%3)*1.7)*.1;pucks.push(dynamicPuck(settings.puckDiameter,settings.puckHeight,[Math.cos(a)*r,settings.puckHeight/2+.005,Math.sin(a)*r-.1],i%2?0xffcf42:0x54e5ff))}document.querySelector('#puckCount').textContent=pucks.length;let hockeyPuck=null;if(hockeyMode){hockeyPuck=dynamicPuck(settings.hockeyPuckDiameter,settings.hockeyPuckHeight,[0,settings.hockeyPuckHeight/2+.004,0],0xffcf42,settings.hockeyPuckMass,settings.hockeyPuckSlide,settings.hockeyPuckBounce);for(const z of [-arenaL/2-settings.goalDepth/2,arenaL/2+settings.goalDepth/2]){const gf=new THREE.Mesh(new THREE.BoxGeometry(settings.goalWidth,floorT,settings.goalDepth+wallT/2),material(0x08090b));gf.position.set(0,-floorT/2,z+(z>0?-1:1)*wallT/4);gf.receiveShadow=true;scene.add(gf);const stopZ=(z>0?1:-1)*(arenaL/2+settings.goalDepth);staticBox([settings.goalWidth,wallH,wallT],[0,wallH/2,stopZ],0x08090b);for(const gx of [-1,1])staticBox([wallT,wallH,settings.goalDepth],[gx*(settings.goalWidth/2+wallT/2),wallH/2,z],0x08090b)}document.body.classList.add('hockey');document.querySelector('#puckCount').textContent='1'}
+ // Diagnostic helpers: wheel rays/contacts, center of mass, driving force arrows.
+ let diagnostics=true;const diagnosticGroup=new THREE.Group();scene.add(diagnosticGroup);const comMarker=new THREE.Mesh(new THREE.SphereGeometry(.012,14,10),new THREE.MeshBasicMaterial({color:0xff3d6e}));diagnosticGroup.add(comMarker);const rayLines=[],contactMarkers=[];for(let i=0;i<robots[0].wheelPos.length;i++){const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,-1,0)]),line=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xff3344}));rayLines.push(line);diagnosticGroup.add(line);const m=new THREE.Mesh(new THREE.SphereGeometry(.008,10,8),new THREE.MeshBasicMaterial({color:0x44ff77}));contactMarkers.push(m);diagnosticGroup.add(m)}const forceArrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,-1),new THREE.Vector3(),.2,0x44aaff);diagnosticGroup.add(forceArrow);
+-function resetRobot(R){R.robot.setTranslation({x:R.spawn.x,y:.06,z:R.spawn.z},true);R.robot.setRotation(R.spawn.q,true);R.robot.setLinvel({x:0,y:0,z:0},true);R.robot.setAngvel({x:0,y:0,z:0},true)}function reset(){resetRobot(robots[0])}function tuneRobot(R){const {robot,vehicle,wheelPos,wheelMeshes,base,applyRobotMassProperties}=R;const wheelX=settings.baseWidth/2;if(!R.imported)for(let i=0;i<2;i++){wheelPos[i].x=i===0?-wheelX:wheelX;wheelPos[i].y=-(settings.baseHeight/2)+settings.wheelHeight;wheelPos[i].z=0;vehicle.setWheelChassisConnectionPointCs(i,wheelPos[i]);wheelMeshes[i].position.set(wheelPos[i].x,wheelPos[i].y,wheelPos[i].z)}applyRobotMassProperties();if(!robotModel)base.scale.set(settings.baseWidth/chassisSize[0],settings.baseHeight/chassisSize[1],settings.baseLength/chassisSize[2]);world.gravity={x:0,y:settings.gravity,z:0};world.timestep=1/settings.timestep;robot.setLinearDamping(settings.linearDamping);robot.setAngularDamping(settings.angularDamping);for(let i=0;i<vehicle.numWheels();i++){vehicle.setWheelSuspensionStiffness(i,settings.stiffness);vehicle.setWheelSuspensionCompression(i,settings.compression);vehicle.setWheelSuspensionRelaxation(i,settings.relaxation);vehicle.setWheelFrictionSlip(i,wheelPos[i].drive?settings.grip:Math.min(.65,settings.grip));if(hockeyMode)vehicle.setWheelSideFrictionStiffness(i,HOCKEY_SIDE_GRIP)}}function padsList(){return [...(navigator.getGamepads?.()||[])].filter(p=>p&&p.connected)}
++function resetRobot(R){R.robot.setTranslation({x:R.spawn.x,y:.06,z:R.spawn.z},true);R.robot.setRotation(R.spawn.q,true);R.robot.setLinvel({x:0,y:0,z:0},true);R.robot.setAngvel({x:0,y:0,z:0},true)}function reset(){resetRobot(robots[0])}function tuneRobot(R){const {robot,vehicle,wheelPos,wheelMeshes,base,applyRobotMassProperties}=R,settings=R.S,robotModel=R.model,chassisSize=R.chassisSize;const wheelX=settings.baseWidth/2;if(!R.imported)for(let i=0;i<2;i++){wheelPos[i].x=i===0?-wheelX:wheelX;wheelPos[i].y=-(settings.baseHeight/2)+settings.wheelHeight;wheelPos[i].z=0;vehicle.setWheelChassisConnectionPointCs(i,wheelPos[i]);wheelMeshes[i].position.set(wheelPos[i].x,wheelPos[i].y,wheelPos[i].z)}applyRobotMassProperties();if(!robotModel)base.scale.set(settings.baseWidth/chassisSize[0],settings.baseHeight/chassisSize[1],settings.baseLength/chassisSize[2]);world.gravity={x:0,y:settings.gravity,z:0};world.timestep=1/settings.timestep;robot.setLinearDamping(settings.linearDamping);robot.setAngularDamping(settings.angularDamping);for(let i=0;i<vehicle.numWheels();i++){vehicle.setWheelSuspensionStiffness(i,settings.stiffness);vehicle.setWheelSuspensionCompression(i,settings.compression);vehicle.setWheelSuspensionRelaxation(i,settings.relaxation);vehicle.setWheelFrictionSlip(i,wheelPos[i].drive?settings.grip:Math.min(.65,settings.grip));if(hockeyMode)vehicle.setWheelSideFrictionStiffness(i,HOCKEY_SIDE_GRIP)}}function padsList(){return [...(navigator.getGamepads?.()||[])].filter(p=>p&&p.connected)}
+ function padAxes(p){const a=p.axes||[];let f=(a[padBindings.throttle.axis]||0)*padBindings.throttle.invert*(invertThrottle?-1:1),t=(a[padBindings.steering.axis]||0)*padBindings.steering.invert*(invertSteering?-1:1);if(Math.abs(f)<.12)f=0;if(Math.abs(t)<.12)t=0;return {f,t}}
+ function isAI(R,pads){return R.index>=settings.humanPlayers||(devOf(R.index)==='auto'&&R.index>=2&&!pads[R.index])}
+ const devOf=h=>devices[h]||'auto',taken=d=>{for(let i=0;i<settings.humanPlayers;i++)if(devOf(i)===d)return true;return false};
+@@ -192,7 +197,7 @@ function beginMatch(){match=H.createMatch({periodDuration:settings.periodDuratio
+ function onMatchEvent(e){const b=hockeyPuck.body;if(e.type==='puckReturn'){const t=b.translation();hockeyPuckReset={from:{x:t.x,y:t.y,z:t.z}};b.setGravityScale(0,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true)}else if(e.type==='faceoff'){hockeyPuckReset=null;for(const R of robots)resetRobot(R);holdPuck()}else if(e.type==='release'){if(hockeyPuckReset){hockeyPuckReset=null;b.setTranslation({x:0,y:H.RULES.holdHeight*settings.unit,z:0},true)}b.setGravityScale(1,true);b.wakeUp();b.setLinvel({x:0,y:0,z:0},true)}}
+ function thinkAI(dt){const pads=padsList(),pt=hockeyPuck.body.translation(),puck={x:pt.x,z:pt.z},n=settings.teamSize;for(const team of [0,1]){let best=null,bd=1e9;const ai=robots.filter(R=>R.team===team&&isAI(R,pads));for(const R of ai){const t=R.robot.translation(),d=Math.hypot(t.x-puck.x,t.z-puck.z);if(d<bd){bd=d;best=R}}for(const R of ai){if(R.backT>0){R.backT-=dt;R.cmd={f:.5,t:R.backDir};continue}const sv=R.robot.linvel();const wantsMove=Math.abs(R.cmd.f)>.2||(Math.abs(R.cmd.t)>.5&&Math.abs(R.robot.angvel().y)<.3);R.stuckT=wantsMove&&Math.hypot(sv.x,sv.z)<.5*settings.unit?(R.stuckT||0)+dt:0;if(R.stuckT>.8){R.stuckT=0;R.backT=.6;R.backDir=Math.random()<.5?-1:1;continue}R.aiT=(R.aiT||0)-dt;if(R.aiT>0)continue;const prof=H.aiProfile(R.level??settings.aiLevel);R.aiT=prof.delay;const t=R.robot.translation(),{fx,fz}=H.hookDir(R.robot.rotation());R.cmd=H.aiCommand({self:{x:t.x,z:t.z,fx,fz},team,slot:R.slot,n,role:R===best?'chase':'guard',puck,arena:HA,profile:prof,aimNoise:(Math.random()*2-1)*prof.noise})}}}
+ function hockeyTick(dt){if(!match)return;const b=hockeyPuck.body,t=b.translation(),v=b.linvel();for(const e of H.stepMatch(match,dt,{x:t.x,y:t.y,z:t.z,speed:Math.hypot(v.x,v.z)}))onMatchEvent(e);if((match.phase==='goal'||match.phase==='reset')&&hockeyPuckReset){const k=Math.min(1,1-match.t/match.cfg.goalDelay),e=k*k*(3-2*k),f=hockeyPuckReset.from;b.setTranslation({x:f.x*(1-e),y:f.y+(H.RULES.holdHeight*settings.unit-f.y)*e,z:f.z*(1-e)},true)}if(!H.isLocked(match)){for(const R of robots){R.flipT=H.upY(R.robot.rotation())<.35?(R.flipT||0)+dt:0;if(R.flipT>H.RULES.flipTime){resetRobot(R);R.flipT=0}}thinkAI(dt)}}
+-function updateHockeyHud(){const m=match,c=Math.ceil(m.clock),bd=document.getElementById('hockeyBoard'),set=(id,v,pop)=>{const e=document.getElementById(id),t=String(v);if(e.textContent!==t){const had=e.textContent!=='';e.textContent=t;if(pop&&had){e.classList.remove('pop');void e.offsetWidth;e.classList.add('pop')}}};let msg='';if(m.phase==='ended')msg=m.winner<0?'Match nul':'Victoire équipe '+(m.winner===0?'bleue':'rouge');else if(m.phase==='intermission')msg='Égalité : mort subite';else if(m.phase==='goal'||(m.flash>0&&m.phase==='play'))msg='But · équipe '+(m.lastScorer===0?'bleue':'rouge');else if(m.phase==='reset')msg='Remise en jeu';set('hbS0',m.score[0],true);set('hbS1',m.score[1],true);set('hbClock',(m.overtime?'+':'')+Math.floor(c/60)+':'+String(c%60).padStart(2,'0'));set('hbPeriod',m.overtime?'Mort subite':'');set('hbCountN',m.phase==='countdown'?Math.max(1,Math.ceil(m.t)):'');if(msg)set('hbBanner',msg);bd.dataset.phase=m.phase;bd.dataset.banner=msg?'1':'0';bd.dataset.team=m.lastScorer<0?0:m.lastScorer}function start(ai){for(const R of robots){resetRobot(R);tuneRobot(R)}if(hockeyMode)beginMatch();aiMode=ai;started=true;document.body.classList.add('started');document.body.classList.toggle('ai',ai);document.querySelector('#menu').classList.add('hidden');cameraView=0;document.querySelector('#camstate').textContent=hockeyMode?'Latérale':'Iso'}const launchQuery=m=>{const q=new URLSearchParams();for(const k of Object.keys(SETTINGS_DEF))q.set(k,settings[k]);q.set('devices',Array.from({length:6},(_,i)=>devices[i]||'auto').join(','));q.set('mode',m);return q.toString()};function launchWithSettings(ai){location.search=launchQuery(ai?'ai':'human')}document.querySelector('#human').onclick=()=>launchWithSettings(false);document.querySelector('#ai').onclick=()=>launchWithSettings(true);document.querySelector('#hockey').onclick=()=>{location.search=launchQuery('hockey')};if(launchParams.get('mode'))queueMicrotask(()=>start(launchParams.get('mode')==='ai'));document.querySelector('#reset').onclick=reset;document.querySelector('#restart').onclick=()=>location.reload();document.querySelector('#cam').onclick=()=>{cameraView=(cameraView+1)%(hockeyMode?3:2);document.querySelector('#camstate').textContent=hockeyMode?['Latérale','Derrière le but','Suivi'][cameraView]:['Iso','Suivi'][cameraView]};document.querySelector('#diag').onclick=()=>{diagnostics=!diagnostics;diagnosticGroup.visible=diagnostics;document.querySelector('#diagstate').textContent=diagnostics?'Oui':'Non'};
++function updateHockeyHud(){const m=match,c=Math.ceil(m.clock),bd=document.getElementById('hockeyBoard'),set=(id,v,pop)=>{const e=document.getElementById(id),t=String(v);if(e.textContent!==t){const had=e.textContent!=='';e.textContent=t;if(pop&&had){e.classList.remove('pop');void e.offsetWidth;e.classList.add('pop')}}};let msg='';if(m.phase==='ended')msg=m.winner<0?'Match nul':'Victoire équipe '+(m.winner===0?'bleue':'rouge');else if(m.phase==='intermission')msg='Égalité : mort subite';else if(m.phase==='goal'||(m.flash>0&&m.phase==='play'))msg='But · équipe '+(m.lastScorer===0?'bleue':'rouge');else if(m.phase==='reset')msg='Remise en jeu';set('hbS0',m.score[0],true);set('hbS1',m.score[1],true);set('hbClock',(m.overtime?'+':'')+Math.floor(c/60)+':'+String(c%60).padStart(2,'0'));set('hbPeriod',m.overtime?'Mort subite':'');set('hbCountN',m.phase==='countdown'?Math.max(1,Math.ceil(m.t)):'');if(msg)set('hbBanner',msg);bd.dataset.phase=m.phase;bd.dataset.banner=msg?'1':'0';bd.dataset.team=m.lastScorer<0?0:m.lastScorer}function start(ai){for(const R of robots){resetRobot(R);tuneRobot(R)}if(hockeyMode)beginMatch();aiMode=ai;started=true;document.body.classList.add('started');document.body.classList.toggle('ai',ai);document.querySelector('#menu').classList.add('hidden');cameraView=0;document.querySelector('#camstate').textContent=hockeyMode?'Latérale':'Iso'}const launchQuery=m=>{const q=new URLSearchParams();for(const k of Object.keys(SETTINGS_DEF))q.set(k,settings[k]);q.set('devices',Array.from({length:6},(_,i)=>devices[i]||'auto').join(','));q.set('robots',Array.from({length:4},(_,i)=>RB.normalize(robotChoices[i])).join(','));q.set('mode',m);return q.toString()};function launchWithSettings(ai){location.search=launchQuery(ai?'ai':'human')}document.querySelector('#human').onclick=()=>launchWithSettings(false);document.querySelector('#ai').onclick=()=>launchWithSettings(true);document.querySelector('#hockey').onclick=()=>{location.search=launchQuery('hockey')};if(launchParams.get('mode'))queueMicrotask(()=>start(launchParams.get('mode')==='ai'));document.querySelector('#reset').onclick=reset;document.querySelector('#restart').onclick=()=>location.reload();document.querySelector('#cam').onclick=()=>{cameraView=(cameraView+1)%(hockeyMode?3:2);document.querySelector('#camstate').textContent=hockeyMode?['Latérale','Derrière le but','Suivi'][cameraView]:['Iso','Suivi'][cameraView]};document.querySelector('#diag').onclick=()=>{diagnostics=!diagnostics;diagnosticGroup.visible=diagnostics;document.querySelector('#diagstate').textContent=diagnostics?'Oui':'Non'};
+ function saveControls(){try{localStorage.setItem('robotPushLabControls',JSON.stringify({keys:keyBindings,pad:padBindings,invertThrottle,invertSteering}))}catch{}}
+ function keyName(k){if(k===' ')return 'ESPACE';if(k.startsWith('Arrow'))return k.replace('Arrow','').toUpperCase();return k.length===1?k.toUpperCase():k}
+ function renderControls(){document.querySelectorAll('[data-keybind]').forEach(b=>b.textContent=keyName(keyBindings[b.dataset.keybind]));const legend=document.querySelector('#keyboardLegend');if(legend)legend.textContent=keyName(keyBindings.forward)+' avancer · '+keyName(keyBindings.back)+' reculer · '+keyName(keyBindings.left)+' gauche · '+keyName(keyBindings.right)+' droite';document.querySelectorAll('[data-axis]').forEach(b=>b.textContent='Axe '+(padBindings[b.dataset.axis].axis+1));document.querySelectorAll('[data-padbutton]').forEach(b=>b.textContent='Bouton '+(padBindings[b.dataset.padbutton]+1));document.querySelector('#invertThrottle').checked=invertThrottle;document.querySelector('#invertSteering').checked=invertSteering}
+@@ -200,7 +205,7 @@ function scanPad(){const pads=navigator.getGamepads?.()||[];activePad=[...pads].
+ function openCommandPanel(){document.querySelector('#commandsPanel').classList.remove('hidden');scanPad();renderControls()}
+ document.querySelector('#gameCommands').onclick=openCommandPanel;
+ document.querySelector('#gameSettings').onclick=()=>document.querySelector('#options').classList.remove('hidden');
+-document.querySelector('#backToMenu').onclick=()=>{const q=new URLSearchParams();for(const [k,v] of Object.entries(settings))q.set(k,v);location.search=q.toString()};
++document.querySelector('#backToMenu').onclick=()=>{const q=new URLSearchParams(launchQuery('menu'));q.delete('mode');location.search=q.toString()};
+ document.querySelector('#commandsOpen').onclick=()=>{document.querySelector('#commandsPanel').classList.remove('hidden');scanPad();renderControls()};
+ document.querySelector('#commandsClose').onclick=()=>document.querySelector('#commandsPanel').classList.add('hidden');
+ document.querySelectorAll('[data-keybind]').forEach(b=>b.onclick=()=>{if(waitingKey)waitingKey.classList.remove('waiting');waitingKey=b;b.classList.add('waiting');b.textContent='Appuie…';document.querySelector('#assignHint').textContent='Appuie sur la nouvelle touche du clavier.'});
+@@ -252,7 +257,7 @@ const HOCKEY_BRAKE_GAIN=8;
+ // Si sa vitesse est quasi nulle et sa rotation < 35 % de la consigne depuis HOCKEY_UNSTICK_DELAY s, il recule HOCKEY_UNSTICK_TIME s (40 % de l'accélération)
+ // dans le sens opposé à sa poussée, en tournant ; le temps minimum évite que la poussée reprenne dès qu'il bouge.
+ const HOCKEY_UNSTICK_DELAY=.25,HOCKEY_UNSTICK_TIME=.3;
+-let lastDrive=0,lastTurn=0;function driveRobot(R,f,t){const {robot,vehicle}=R;if(Math.abs(f)>.04||Math.abs(t)>.02)robot.wakeUp();const q=robot.rotation(),forward=new THREE.Vector3(0,0,-1).applyQuaternion(new THREE.Quaternion(q.x,q.y,q.z,q.w)),velocity=robot.linvel(),forwardSpeed=velocity.x*forward.x+velocity.y*forward.y+velocity.z*forward.z,targetSpeed=f*settings.maxSpeed;let drive=0,brake=0;const hasThrottle=Math.abs(f)>.04,reversing=hasThrottle&&forwardSpeed*f<-.08;if(reversing&&!hockeyMode){brake=3}else if(hasThrottle){const desiredAccel=THREE.MathUtils.clamp((targetSpeed-forwardSpeed)*2,-settings.acceleration,settings.acceleration),totalForce=aiMode?THREE.MathUtils.clamp(desiredAccel*settings.mass,-settings.aiForce,settings.aiForce):desiredAccel*settings.mass;drive=totalForce/vehicle.numWheels()}else if(hockeyMode){const brakeForce=THREE.MathUtils.clamp(-forwardSpeed*HOCKEY_BRAKE_GAIN,-settings.acceleration,settings.acceleration)*settings.mass;drive=(aiMode?THREE.MathUtils.clamp(brakeForce,-settings.aiForce,settings.aiForce):brakeForce)/vehicle.numWheels()}else{brake=3}
++let lastDrive=0,lastTurn=0;function driveRobot(R,f,t){const {robot,vehicle}=R,settings=R.S;if(Math.abs(f)>.04||Math.abs(t)>.02)robot.wakeUp();const q=robot.rotation(),forward=new THREE.Vector3(0,0,-1).applyQuaternion(new THREE.Quaternion(q.x,q.y,q.z,q.w)),velocity=robot.linvel(),forwardSpeed=velocity.x*forward.x+velocity.y*forward.y+velocity.z*forward.z,targetSpeed=f*settings.maxSpeed;let drive=0,brake=0;const hasThrottle=Math.abs(f)>.04,reversing=hasThrottle&&forwardSpeed*f<-.08;if(reversing&&!hockeyMode){brake=3}else if(hasThrottle){const desiredAccel=THREE.MathUtils.clamp((targetSpeed-forwardSpeed)*2,-settings.acceleration,settings.acceleration),totalForce=aiMode?THREE.MathUtils.clamp(desiredAccel*settings.mass,-settings.aiForce,settings.aiForce):desiredAccel*settings.mass;drive=totalForce/vehicle.numWheels()}else if(hockeyMode){const brakeForce=THREE.MathUtils.clamp(-forwardSpeed*HOCKEY_BRAKE_GAIN,-settings.acceleration,settings.acceleration)*settings.mass;drive=(aiMode?THREE.MathUtils.clamp(brakeForce,-settings.aiForce,settings.aiForce):brakeForce)/vehicle.numWheels()}else{brake=3}
+ if(hockeyMode){const spd=Math.hypot(velocity.x,velocity.z);if(Math.abs(f)>.3){R.pushDir=Math.sign(f);R.pushT=.8}else R.pushT=Math.max(0,(R.pushT||0)-world.timestep);
+ R.blockT=Math.abs(t)>.25&&spd<.15&&Math.abs(robot.angvel().y)<.35*Math.abs(t)*settings.maxTurnRate?(R.blockT||0)+world.timestep:0;
+ if(R.blockT>HOCKEY_UNSTICK_DELAY){const dir=Math.abs(f)>.3?Math.sign(f):R.pushT>0?R.pushDir:0;if(dir){R.unstickDir=dir;R.unstickT=HOCKEY_UNSTICK_TIME}}
+@@ -271,7 +276,12 @@ function renderDevices(force){const box=$('qDevices');if(!box)return;const n=set
+  for(let i=0;i<n;i++){const row=document.createElement('div');row.className='line';row.innerHTML='<label for="qDev'+i+'">Joueur '+(i+1)+'</label>';const sel=document.createElement('select');sel.id='qDev'+i;sel.className='sel';sel.setAttribute('aria-label','Commande du joueur '+(i+1));
+   for(const [v,l] of opts){const o=document.createElement('option');o.value=v;o.textContent=l;if(v!=='auto'&&devices.some((d,j)=>j!==i&&j<n&&d===v))o.disabled=true;if(v===(devices[i]||'auto'))o.selected=true;sel.appendChild(o)}
+   sel.onchange=()=>{devices[i]=sel.value;renderDevices(true)};row.appendChild(sel);box.appendChild(row)}}
+-function sync(){if(!q)return;q.classList.toggle('solo',!!settings.solo);q.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.n==='solo'?!!settings.solo:(!settings.solo&&Number(b.dataset.n)===settings.teamSize))));$('qHumans').textContent=settings.humanPlayers;$('qAi').value=settings.aiLevel;$('qAiOut').textContent=settings.aiLevel;$('qReset').checked=!!settings.puckReset;renderDevices(false)}
++let lastRobots='';
++function renderRobots(){const box=$('qRobots');if(!box)return;const n=settings.solo?1:2*settings.teamSize,key=n+'|'+robotChoices.slice(0,n).join();if(key===lastRobots)return;lastRobots=key;box.replaceChildren();
++ for(let i=0;i<n;i++){const row=document.createElement('div'),lab=document.createElement('label'),sel=document.createElement('select');row.className='line';sel.className='sel';sel.id='qRobot'+i;lab.htmlFor=sel.id;lab.textContent='Robot '+(i%2?'rouge':'bleu')+' '+(Math.floor(i/2)+1);
++  for(const id of RB.IDS){if(id==='custom'&&!hasCustom)continue;const o=document.createElement('option');o.value=id;o.textContent=RB.LABELS[id];o.selected=id===choiceOf(i);sel.appendChild(o)}
++  sel.onchange=()=>{robotChoices[i]=sel.value};row.append(lab,sel);box.appendChild(row)}}
++function sync(){if(!q)return;q.classList.toggle('solo',!!settings.solo);q.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.n==='solo'?!!settings.solo:(!settings.solo&&Number(b.dataset.n)===settings.teamSize))));$('qHumans').textContent=settings.humanPlayers;$('qAi').value=settings.aiLevel;$('qAiOut').textContent=settings.aiLevel;$('qReset').checked=!!settings.puckReset;renderDevices(false);renderRobots()}
+ if(q){q.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{const v=b.dataset.n;if(v==='solo'){set('solo',1);set('teamSize',1);set('humanPlayers',1)}else{set('solo',0);set('teamSize',Number(v));if(settings.humanPlayers>2*settings.teamSize)set('humanPlayers',2*settings.teamSize)}sync()});
+ $('qHumMinus').onclick=()=>{set('humanPlayers',Math.max(0,settings.humanPlayers-1));sync()};
+ $('qHumPlus').onclick=()=>{set('humanPlayers',Math.min(2*settings.teamSize,settings.humanPlayers+1));sync()};
+diff --git a/robotimport-ui.js b/robotimport-ui.js
+index 1f0b5a5..b470dfb 100644
+--- a/robotimport-ui.js
++++ b/robotimport-ui.js
+@@ -17,6 +17,8 @@ const idb = () => new Promise((ok, ko) => { if (!globalThis.indexedDB) return ok
+ const run = async (mode, fn) => { const db = await idb(); if (!db) return null; return new Promise((ok, ko) => { const tx = db.transaction('kv', mode), req = fn(tx.objectStore('kv')); tx.oncomplete = () => ok(req.result ?? null); tx.onerror = () => ko(tx.error); }); };
+ export const loadStoredModel = () => run('readonly', st => st.get('robotModel')).catch(() => null);
+ export const storeModel = m => run('readwrite', st => st.put(m, 'robotModel'));
++export const kvGet = k => run('readonly', st => st.get(k)).catch(() => null);
++export const kvPut = (k, v) => run('readwrite', st => st.put(v, k)).catch(() => null);
+ export const clearStoredModel = () => run('readwrite', st => st.delete('robotModel'));
+ 
+ // ---- interface ----
+@@ -37,7 +39,7 @@ const toggle = (title, hint) => {   // interrupteur : <label><input role=switch>
+   const t = el('span', 'impSwitchText'); t.append(el('b', null, title)); if (hint) t.append(el('small', null, hint)); l.append(t, i, el('span', 'impKnob')); l.input = i; return l;
+ };
+ 
+-export function mountImportUI(container, anchor, current) {
++export function mountImportUI(container, anchor, current, onChange = () => location.reload()) {
+   const box = el('section', 'imp'); box.id = 'robotImport'; box.setAttribute('aria-label', 'Robot importé');
+   const head = el('div', 'impHead'), hText = el('div'); hText.append(el('h3', null, 'Robot importé'), el('p', null, 'Utilise ton propre robot en 3D à la place du modèle paramétrique.'));
+   const badge = el('span', 'impBadge', 'Modèle paramétrique'); head.append(hText, badge);
+@@ -80,7 +82,7 @@ export function mountImportUI(container, anchor, current) {
+   let raw = null, parts = [], roles = [], model = null, scaleKey = '';
+   const say = (t, kind = '') => { status.textContent = t; status.dataset.kind = kind; };
+   const showActive = m => { aName.textContent = m.name; aChips.replaceChildren(...chipsFor(m)); active.classList.remove('hidden'); badge.textContent = 'Robot actif'; badge.dataset.on = '1'; };
+-  if (current) { showActive(current); aClear.onclick = async () => { await clearStoredModel(); location.reload(); }; } else say('Aucun robot importé : le modèle paramétrique est utilisé.');
++  if (current) { showActive(current); aClear.onclick = async () => { await clearStoredModel(); onChange(false); }; } else say('Aucun robot importé : le modèle paramétrique est utilisé.');
+ 
+   const draw = () => {
+     const g = canvas.getContext?.('2d'); if (!g || !model) return;
+@@ -129,6 +131,6 @@ export function mountImportUI(container, anchor, current) {
+   drop.addEventListener('drop', e => readFile(e.dataTransfer?.files?.[0]));
+   for (const c of [front.input, up.input, massIn]) c.onchange = () => raw && recompute(false);
+   cancel.onclick = () => { raw = null; model = null; editor.classList.add('hidden'); say(current ? 'Import annulé : le robot actif est conservé.' : 'Import annulé.'); };
+-  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); await storeModel({ ...model, mass: (+massIn.value || 454) / 1000 }); location.reload(); };
++  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); await storeModel({ ...model, mass: (+massIn.value || 454) / 1000 }); onChange(true); };
+   if (globalThis.ResizeObserver) new ResizeObserver(() => model && draw()).observe(canvas);
+ }
+diff --git a/robots.js b/robots.js
+new file mode 100644
+index 0000000..766cb23
+--- /dev/null
++++ b/robots.js
+@@ -0,0 +1,29 @@
++// Choix du robot par joueur : préréglages du dépôt (Formula Hockey, Robot A), modèle paramétrique, robot importé par l'utilisateur.
++// Le préréglage est lu une fois (STEP : plusieurs secondes) puis gardé dans IndexedDB.
++import * as RI from './robotimport.js';
++import * as RIUI from './robotimport-ui.js?v=20261201-robots-v1';
++
++export const DEFAULT = 'formula';
++const PRESETS = {
++  formula: { label: 'Formula Hockey', file: 'Formula_Hockey.step', ignore: /^(front_rampa v4|fibra_carbono_rampa v2)$/i },  // rampes exclues ; le reste suit la détection automatique
++  robotA: { label: 'Robot A', file: 'robotA.glb' },
++};
++export const MASS = 0.454, CACHE_V = 1;
++export const LABELS = { ...Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])), param: 'Modèle paramétrique', custom: 'Robot importé' };
++export const IDS = Object.keys(LABELS);
++export const normalize = v => IDS.includes(v) ? v : DEFAULT;
++
++export async function loadRobot(id) {
++  if (id === 'param') return null;
++  if (id === 'custom') return RIUI.loadStoredModel();
++  const P = PRESETS[id], key = `preset:${id}:${CACHE_V}`, hit = await RIUI.kvGet(key);
++  if (hit) return hit;
++  const res = await fetch(P.file); if (!res.ok) throw new Error(`${P.file} : HTTP ${res.status}`);
++  const raw = await RI.readParts(P.file, await res.arrayBuffer(), RIUI.deps);
++  let parts = RI.scaleParts(raw.parts, RI.unitScale(raw.parts, 'auto', raw.unit));
++  if (parts.length === 1) parts = RI.splitComponents(parts[0]);
++  const roles = RI.detectRoles(parts).roles.map((r, i) => P.ignore?.test(parts[i].name) ? 'ignore' : r);
++  const model = { ...RI.buildModel(parts, roles, { upHint: raw.up, name: id }), mass: MASS };
++  await RIUI.kvPut(key, model);
++  return model;
++}
+diff --git a/style.css b/style.css
+index fd6a848..1f19394 100644
+--- a/style.css
++++ b/style.css
+@@ -250,3 +250,9 @@ body.hockey.started #hockeyBoard{display:flex}
+ .impActions .primary{display:block;width:auto;flex:1}
+ .impActions .primary:disabled{opacity:.45;cursor:default}
+ @media (max-width:560px){.impTop{grid-template-columns:1fr}.impDrop{padding:14px}.impHead{flex-direction:column;gap:8px}}
++
++/* ===== Langue : sélecteur FR / PT en haut à droite (sous la navigation une fois en jeu) ===== */
++#langSwitch{position:fixed;z-index:60;top:max(env(safe-area-inset-top),16px);right:16px;background:var(--sheet);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:0 0 0 1px var(--line),0 6px 18px rgba(0,0,0,.12)}
++#langSwitch button{min-width:44px;height:32px;padding:0 10px;font-size:13px;font-weight:600;letter-spacing:.02em}
++body.started #langSwitch{top:calc(max(env(safe-area-inset-top),16px) + 44px)}
++@media (max-width:650px){#menu{padding-top:52px}}

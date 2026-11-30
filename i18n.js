@@ -1,0 +1,166 @@
+// Langue de l'interface : français (texte source du code) ou portugais du Brésil.
+// Principe : le code garde ses textes français ; ce module traduit les nœuds texte et attributs du DOM (au chargement, puis à chaque changement de l'interface)
+// à partir du dictionnaire ci-dessous. Une clé contenant {x} est un modèle : {x} capture une valeur recopiée telle quelle.
+// Un texte absent du dictionnaire reste en français (jamais de texte vide ni de clé affichée).
+const PT = {
+  // --- menu ---
+  'Hockey de robots et laboratoire de physique.': 'Hóquei de robôs e laboratório de física.',
+  'Hockey': 'Hóquei', 'Format': 'Formato', 'Solo': 'Solo', 'Joueurs humains': 'Jogadores humanos',
+  'Difficulté de l’IA': 'Dificuldade da IA', 'Palet remis au centre après un but': 'Disco volta ao centro após um gol',
+  'Jouer au hockey': 'Jogar hóquei',
+  'Solo : vous seul, sans adversaire (1v0). En Automatique, le joueur 1 joue au clavier A ou à la manette 1, le joueur 2 aux flèches ou à la manette 2. Les autres réglages sont dans Configuration.':
+    'Solo: só você, sem adversário (1v0). Em Automático, o jogador 1 joga com o teclado A ou o controle 1, e o jogador 2 com as setas ou o controle 2. Os demais ajustes estão em Configuração.',
+  'Laboratoire': 'Laboratório', 'Test manuel': 'Teste manual', 'Test IA': 'Teste de IA', 'Configuration': 'Configuração', 'Commandes': 'Comandos',
+  'Tests libres, palets multiples et diagnostic physique.': 'Testes livres, vários discos e diagnóstico físico.',
+  'Robot, arène et match. Les réglages s’appliquent au prochain lancement.': 'Robô, arena e partida. Os ajustes valem a partir do próximo início.',
+  'Terminé': 'Concluído', 'Valeurs par défaut': 'Valores padrão', 'Exporter la config': 'Exportar a configuração',
+  'Config copiée': 'Configuração copiada', 'Copie manuelle': 'Cópia manual',
+  'Configure le clavier et la manette.': 'Configura o teclado e o controle.',
+  'Format du match': 'Formato da partida', 'Un joueur de moins': 'Um jogador a menos', 'Un joueur de plus': 'Um jogador a mais',
+  'Rechercher un réglage': 'Buscar um ajuste', 'La configuration exportée apparaîtra ici.': 'A configuração exportada aparecerá aqui.',
+  'Tableau de score': 'Placar', 'Retour au menu': 'Voltar ao menu', 'Langue': 'Idioma',
+  'Chargement du moteur et du robot…': 'Carregando o motor e o robô…',
+  'Air': 'No ar', 'pouce': 'polegada', 'Raideur suspension': 'Rigidez da suspensão',
+  'Mode solo (1v0) : joueur 1 seul, sans adversaire (1 = oui)': 'Modo solo (1v0): só o jogador 1, sem adversário (1 = sim)',
+  'Joueurs humains (clavier / manettes ; le reste = IA)': 'Jogadores humanos (teclado / controles; o resto = IA)',
+  'Difficulté de l’IA (1 = débutant, 10 = expert)': 'Dificuldade da IA (1 = iniciante, 10 = especialista)',
+  'Durée du match (règlement : 5 min, sans périodes, temps effectif)': 'Duração da partida (regulamento: 5 min, sem períodos, tempo efetivo)',
+  'Score pour gagner (0 = aucun : le règlement ne fixe que la durée)': 'Pontuação para vencer (0 = nenhuma: o regulamento só fixa a duração)',
+  'Palet remis au centre après un but (1 = oui, 0 = non : il reste en place)': 'Disco volta ao centro após um gol (1 = sim, 0 = não: fica onde está)',
+  'Délai remise en jeu': 'Atraso para reiniciar o jogo', 'Diamètre du palet': 'Diâmetro do disco', 'Masse du palet': 'Massa do disco',
+  'Rebond du palet': 'Quique do disco', 'Friction/glissement du palet': 'Atrito/deslize do disco',
+  // --- joueurs et robots ---
+  'Joueur {n}': 'Jogador {n}', 'Commande du joueur {n}': 'Controle do jogador {n}',
+  'Robot bleu {n}': 'Robô azul {n}', 'Robot rouge {n}': 'Robô vermelho {n}', 'Robot': 'Robô',
+  'Automatique': 'Automático', 'Clavier A · Z S Q D': 'Teclado A · Z S Q D', 'Clavier B · flèches': 'Teclado B · setas',
+  'Manette {n} · {x}': 'Controle {n} · {x}', 'Manette {n} (non détectée)': 'Controle {n} (não detectado)',
+  'Formula Hockey': 'Formula Hockey', 'Robot A': 'Robô A', 'Modèle paramétrique': 'Modelo paramétrico', 'Robot importé': 'Robô importado',
+  // --- commandes ---
+  'Aucune manette détectée': 'Nenhum controle detectado', 'Branche ta manette puis appuie sur un bouton.': 'Conecte seu controle e aperte um botão.',
+  'Manette connectée': 'Controle conectado', 'Manette': 'Controle', 'Clavier': 'Teclado',
+  'Clique sur une touche puis presse la nouvelle touche.': 'Clique em uma tecla e depois aperte a nova tecla.',
+  'Avancer': 'Avançar', 'Reculer': 'Recuar', 'Tourner à gauche': 'Girar à esquerda', 'Tourner à droite': 'Girar à direita',
+  'Réinitialiser': 'Redefinir', 'Caméra': 'Câmera', 'Diagnostic': 'Diagnóstico',
+  'Clique sur une commande puis déplace un axe ou appuie sur un bouton.': 'Clique em um comando e mova um eixo ou aperte um botão.',
+  'Avance / recul': 'Frente / ré', 'Rotation': 'Rotação', 'Axe {n}': 'Eixo {n}', 'Bouton {n}': 'Botão {n}', 'Bouton': 'Botão',
+  'Inverser avance / recul': 'Inverter frente / ré', 'Inverser la rotation': 'Inverter a rotação', 'Test en direct': 'Teste ao vivo',
+  'Les réglages sont sauvegardés automatiquement.': 'Os ajustes são salvos automaticamente.',
+  'Réinitialiser toutes les commandes': 'Redefinir todos os comandos', 'Appuie…': 'Aperte…', 'En attente…': 'Aguardando…',
+  'Appuie sur la nouvelle touche du clavier.': 'Aperte a nova tecla do teclado.',
+  'Déplace l’axe dans le sens souhaité, sans toucher les autres sticks.': 'Mova o eixo no sentido desejado, sem tocar nos outros analógicos.',
+  'Appuie sur le bouton de manette à affecter.': 'Aperte o botão do controle a atribuir.',
+  'Commandes par défaut restaurées.': 'Comandos padrão restaurados.',
+  'Axe {n} affecté. La position de repos est calibrée.': 'Eixo {n} atribuído. A posição de repouso foi calibrada.',
+  '{x} affecté et sauvegardé.': '{x} atribuído e salvo.',
+  // --- en jeu ---
+  'Vitesse': 'Velocidade', 'Roues au sol': 'Rodas no chão', 'État': 'Estado', 'Sol': 'Solo', 'Renversé': 'Capotado', 'Oui': 'Sim', 'Non': 'Não',
+  'Palets': 'Discos', 'Bleu': 'Azul', 'Rouge': 'Vermelho', '‹ Menu': '‹ Menu', 'Réglages': 'Ajustes', 'CAM': 'CÂM', 'DIAG': 'DIAG',
+  'Iso': 'Iso', 'Latérale': 'Lateral', 'Derrière le but': 'Atrás do gol', 'Suivi': 'Seguimento',
+  'Victoire équipe bleue': 'Vitória da equipe azul', 'Victoire équipe rouge': 'Vitória da equipe vermelha',
+  'Égalité : mort subite': 'Empate: morte súbita', 'Mort subite': 'Morte súbita',
+  'But · équipe bleue': 'Gol · equipe azul', 'But · équipe rouge': 'Gol · equipe vermelha', 'Remise en jeu': 'Reinício de jogo',
+  // --- réglages ---
+  'Longueur des crochets avant': 'Comprimento dos ganchos dianteiros', 'Longueur de la base bleue': 'Comprimento da base azul', 'Largeur de la base bleue': 'Largura da base azul',
+  'Diamètre des palets': 'Diâmetro dos discos', 'Nombre de palets': 'Número de discos', 'Poids du châssis': 'Peso do chassi',
+  'Amortissement linéaire': 'Amortecimento linear', 'Amortissement rotation': 'Amortecimento de rotação', 'Friction du châssis': 'Atrito do chassi',
+  'Amortissement de la suspension': 'Amortecimento da suspensão', 'Adhérence des roues': 'Aderência das rodas', 'Vitesse maximale': 'Velocidade máxima',
+  'Accélération maximale': 'Aceleração máxima', 'Force rotation joueur': 'Força de rotação do jogador',
+  'Centre de gravité hauteur (− bas, + haut)': 'Centro de gravidade, altura (− baixo, + alto)',
+  'Centre de gravité avant/arrière (− arrière, + vers le nez)': 'Centro de gravidade frente/trás (− trás, + rumo ao nariz)',
+  'Largeur du terrain': 'Largura do campo', 'Longueur du terrain': 'Comprimento do campo', 'Largeur des buts': 'Largura dos gols',
+  'Format : robots par équipe (1 = 1v1, 2 = 2v2)': 'Formato: robôs por equipe (1 = 1v1, 2 = 2v2)',
+  'Nez arrondi : rayon du creux': 'Nariz arredondado: raio da cavidade', 'Nez arrondi : profondeur du creux (≤ ½ palet)': 'Nariz arredondado: profundidade da cavidade (≤ ½ disco)',
+  'Coins du ring : rayon (règlement : 0,12 à 0,15 m)': 'Cantos do ringue: raio (regulamento: 0,12 a 0,15 m)',
+  'Caméra latérale : hauteur': 'Câmera lateral: altura', 'Caméra latérale : éloignement du ring': 'Câmera lateral: distância do ringue',
+  'Caméra latérale : angle (rotation horizontale)': 'Câmera lateral: ângulo (rotação horizontal)',
+  'Caméra derrière le but : hauteur': 'Câmera atrás do gol: altura', 'Caméra derrière le but : éloignement': 'Câmera atrás do gol: distância',
+  'Caméra derrière le but : angle (rotation horizontale)': 'Câmera atrás do gol: ângulo (rotação horizontal)',
+  'Caméra de suivi : hauteur': 'Câmera de seguimento: altura', 'Caméra de suivi : éloignement du robot': 'Câmera de seguimento: distância do robô',
+  'Caméra de suivi : angle autour du robot (0 = côté crochets)': 'Câmera de seguimento: ângulo em torno do robô (0 = lado dos ganchos)',
+  'Match – Hockey': 'Partida – Hóquei', 'Terrain – Hockey Micro (un seul ring, quel que soit le format)': 'Campo – Hóquei Micro (um único ringue, qualquer que seja o formato)',
+  'Palet – Hockey': 'Disco – Hóquei', 'Robot Micro (454 g, 20 × 20 cm maximum)': 'Robô Micro (454 g, 20 × 20 cm no máximo)',
+  'Nez arrondi (règlement §2.8.5 et 2.8.6)': 'Nariz arredondado (regulamento §2.8.5 e 2.8.6)', 'Caméra latérale – Hockey': 'Câmera lateral – Hóquei',
+  'Caméra derrière le but – Hockey': 'Câmera atrás do gol – Hóquei', 'Caméra de suivi': 'Câmera de seguimento', 'Moteurs': 'Motores',
+  'Suspension et roues': 'Suspensão e rodas', 'Physique': 'Física', 'Palets – laboratoire': 'Discos – laboratório',
+  'creux plus profond que la moitié du palet': 'cavidade mais profunda que a metade do disco',
+  'Valeurs réelles mesurées en simulation (robot Micro 454 g, 2 roues motrices) : l\'accélération annoncée n\'est jamais atteinte (régulation en vitesse + traction).':
+    'Valores reais medidos na simulação (robô Micro 454 g, 2 rodas motrizes): a aceleração anunciada nunca é atingida (regulação de velocidade + tração).',
+  'Valeurs réelles mesurées : accélération ≈ {a} m/s² (annoncée {b}), vitesse ≈ {c} m/s (annoncée {d})': 'Valores reais medidos: aceleração ≈ {a} m/s² (anunciada {b}), velocidade ≈ {c} m/s (anunciada {d})',
+  'Hors règlement Micro : {x}': 'Fora do regulamento Micro: {x}', 'Conforme au règlement Hockey Micro (15/01/2024)': 'Conforme ao regulamento Hóquei Micro (15/01/2024)',
+  // --- import du robot ---
+  'Utilise ton propre robot en 3D à la place du modèle paramétrique.': 'Use seu próprio robô em 3D no lugar do modelo paramétrico.',
+  'Revenir au robot paramétrique': 'Voltar ao robô paramétrico', 'Remplacer par un autre fichier': 'Trocar por outro arquivo', 'Choisir un fichier': 'Escolher um arquivo',
+  'ou le glisser-déposer ici': 'ou arraste e solte aqui', 'Aperçu du robot vu de dessus': 'Prévia do robô vista de cima', 'Dimensions': 'Dimensões',
+  'Unité du fichier': 'Unidade do arquivo', 'Inverser l’avant': 'Inverter a frente', 'La flèche orange de l’aperçu indique l’avant.': 'A seta laranja da prévia indica a frente.',
+  'Retourner haut / bas': 'Virar de cima para baixo', 'À utiliser si le robot apparaît à l’envers.': 'Use se o robô aparecer de cabeça para baixo.',
+  'Masse en grammes': 'Massa em gramas', 'Masse': 'Massa', 'Pièces': 'Peças', 'Pièces ({n})': 'Peças ({n})', 'Rôle de {x}': 'Função de {x}',
+  'Utiliser ce robot': 'Usar este robô', 'Annuler': 'Cancelar', 'Robot actif': 'Robô ativo', 'Roue': 'Roda', 'Châssis': 'Chassi', 'Avant': 'Frente', 'Ignorer': 'Ignorar', 'Auto': 'Auto',
+  'Aucun robot importé : le modèle paramétrique est utilisé.': 'Nenhum robô importado: o modelo paramétrico está em uso.',
+  'Conforme au gabarit Micro (20 × 20 cm, 454 g)': 'Conforme ao gabarito Micro (20 × 20 cm, 454 g)',
+  'Lecture de {x}…': 'Lendo {x}…', 'Enregistrement…': 'Salvando…', 'Import annulé.': 'Importação cancelada.',
+  'Import annulé : le robot actif est conservé.': 'Importação cancelada: o robô ativo foi mantido.',
+  'Fichier illisible ou format non pris en charge ({x}).': 'Arquivo ilegível ou formato não suportado ({x}).',
+  'Format .{x} non pris en charge': 'Formato .{x} não suportado', 'Fichier CAO illisible ou vide': 'Arquivo CAD ilegível ou vazio',
+  'Aucun maillage dans le fichier': 'Nenhuma malha no arquivo', 'Lecteur STEP indisponible (réseau)': 'Leitor STEP indisponível (rede)',
+  'Aucune paire de roues détectée : tout est traité comme châssis.': 'Nenhum par de rodas detectado: tudo é tratado como chassi.',
+  'Aucune partie châssis': 'Nenhuma peça de chassi', 'Roues non détectées : orientation estimée sur les dimensions.': 'Rodas não detectadas: orientação estimada pelas dimensões.',
+  'Avant incertain (roues au milieu) : utilise « Inverser l\'avant » si besoin.': 'Frente incerta (rodas no meio): use « Inverter a frente » se necessário.',
+  '{n} roues détectées (Ø {d} mm).': '{n} rodas detectadas (Ø {d} mm).', '{n} roue détectée (Ø {d} mm).': '{n} roda detectada (Ø {d} mm).',
+  '{n} roues': '{n} rodas', '{n} roue': '{n} roda', '{n} enveloppes de collision': '{n} envoltórias de colisão',
+};
+const STORE = 'robotPushLabLang', ATTRS = ['aria-label', 'placeholder', 'title', 'alt'];
+const EXACT = new Map(Object.entries(PT)), PAT = [];
+const esc = s => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+for (const [k, v] of EXACT) if (/\{\w+\}/.test(k)) { EXACT.delete(k); PAT.push([new RegExp('^' + esc(k).replace(/\{(\w+)\}/g, '(?<$1>.+?)') + '$', 's'), v]); }
+
+export const tr = s => {
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), core = m[2];
+  if (!core || /^[\d\s.,:;+\-–/%·×≈Ø()]*$/.test(core)) return s;
+  let out = EXACT.get(core);
+  if (out === undefined) for (const [re, t] of PAT) { const g = re.exec(core); if (g) { out = t.replace(/\{(\w+)\}/g, (_, n) => g.groups[n]); break } }
+  return out === undefined ? s : m[1] + out + m[3];
+};
+export const detect = (langs = globalThis.navigator?.languages) => {
+  try { const s = localStorage.getItem(STORE); if (s === 'fr' || s === 'pt') return s } catch {}
+  for (const l of langs?.length ? langs : [globalThis.navigator?.language]) { const c = String(l || '').toLowerCase(); if (c.startsWith('pt')) return 'pt'; if (c.startsWith('fr')) return 'fr' }
+  return 'fr';
+};
+
+let lang = detect();
+const text = new WeakMap(), attr = new WeakMap();   // nœud/élément -> texte français d'origine et texte affiché
+const obs = typeof MutationObserver === 'undefined' ? null : new MutationObserver(recs => { obs.disconnect(); for (const r of recs) { if (r.type === 'characterData') doText(r.target); else if (r.type === 'attributes') doEl(r.target, r.attributeName); else r.addedNodes.forEach(walk) } watch() });
+const watch = () => obs.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+
+function doText(n) {
+  const o = text.get(n), fr = o && n.data === o.shown ? o.fr : n.data, out = lang === 'pt' ? tr(fr) : fr;
+  if (out !== n.data) n.data = out;
+  if (out !== fr) text.set(n, { fr, shown: out }); else text.delete(n);
+}
+function doEl(el, a) {
+  const v = el.getAttribute(a); if (v == null) return;
+  const m = attr.get(el) || {}, o = m[a], fr = o && v === o.shown ? o.fr : v, out = lang === 'pt' ? tr(fr) : fr;
+  if (out !== v) el.setAttribute(a, out);
+  if (out !== fr) { m[a] = { fr, shown: out }; attr.set(el, m) } else if (o) delete m[a];
+}
+function walk(root) {
+  if (root.nodeType === 3) return doText(root);
+  if (root.nodeType !== 1) return;
+  if (!/^(SCRIPT|STYLE)$/.test(root.tagName)) for (const a of ATTRS) doEl(root, a);
+  for (const c of root.childNodes) if (!/^(SCRIPT|STYLE)$/.test(c.nodeName)) walk(c);
+}
+let titleFr = typeof document === 'undefined' ? '' : document.title;
+function apply() {
+  obs.disconnect(); document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'fr';
+  document.title = lang === 'pt' ? tr(titleFr) : titleFr;
+  walk(document.body); watch();
+  document.querySelectorAll('#langSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === lang)));
+}
+export function setLang(l) { lang = l; try { localStorage.setItem(STORE, l) } catch {} apply() }
+export const getLang = () => lang;
+
+function mount() {
+  const box = document.createElement('div'); box.id = 'langSwitch'; box.className = 'seg'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Langue');
+  for (const [l, name] of [['fr', 'FR'], ['pt', 'PT']]) { const b = document.createElement('button'); b.type = 'button'; b.dataset.l = l; b.textContent = name; b.lang = l === 'pt' ? 'pt-BR' : 'fr'; b.title = l === 'pt' ? 'Português (Brasil)' : 'Français'; b.onclick = () => setLang(l); box.append(b) }
+  document.body.append(box); apply();
+}
+if (typeof document !== 'undefined') { if (document.body) mount(); else addEventListener('DOMContentLoaded', mount); }

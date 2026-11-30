@@ -17,6 +17,8 @@ const idb = () => new Promise((ok, ko) => { if (!globalThis.indexedDB) return ok
 const run = async (mode, fn) => { const db = await idb(); if (!db) return null; return new Promise((ok, ko) => { const tx = db.transaction('kv', mode), req = fn(tx.objectStore('kv')); tx.oncomplete = () => ok(req.result ?? null); tx.onerror = () => ko(tx.error); }); };
 export const loadStoredModel = () => run('readonly', st => st.get('robotModel')).catch(() => null);
 export const storeModel = m => run('readwrite', st => st.put(m, 'robotModel'));
+export const kvGet = k => run('readonly', st => st.get(k)).catch(() => null);
+export const kvPut = (k, v) => run('readwrite', st => st.put(v, k)).catch(() => null);
 export const clearStoredModel = () => run('readwrite', st => st.delete('robotModel'));
 
 // ---- interface ----
@@ -37,7 +39,7 @@ const toggle = (title, hint) => {   // interrupteur : <label><input role=switch>
   const t = el('span', 'impSwitchText'); t.append(el('b', null, title)); if (hint) t.append(el('small', null, hint)); l.append(t, i, el('span', 'impKnob')); l.input = i; return l;
 };
 
-export function mountImportUI(container, anchor, current) {
+export function mountImportUI(container, anchor, current, onChange = () => location.reload()) {
   const box = el('section', 'imp'); box.id = 'robotImport'; box.setAttribute('aria-label', 'Robot importé');
   const head = el('div', 'impHead'), hText = el('div'); hText.append(el('h3', null, 'Robot importé'), el('p', null, 'Utilise ton propre robot en 3D à la place du modèle paramétrique.'));
   const badge = el('span', 'impBadge', 'Modèle paramétrique'); head.append(hText, badge);
@@ -80,7 +82,7 @@ export function mountImportUI(container, anchor, current) {
   let raw = null, parts = [], roles = [], model = null, scaleKey = '';
   const say = (t, kind = '') => { status.textContent = t; status.dataset.kind = kind; };
   const showActive = m => { aName.textContent = m.name; aChips.replaceChildren(...chipsFor(m)); active.classList.remove('hidden'); badge.textContent = 'Robot actif'; badge.dataset.on = '1'; };
-  if (current) { showActive(current); aClear.onclick = async () => { await clearStoredModel(); location.reload(); }; } else say('Aucun robot importé : le modèle paramétrique est utilisé.');
+  if (current) { showActive(current); aClear.onclick = async () => { await clearStoredModel(); onChange(false); }; } else say('Aucun robot importé : le modèle paramétrique est utilisé.');
 
   const draw = () => {
     const g = canvas.getContext?.('2d'); if (!g || !model) return;
@@ -129,6 +131,6 @@ export function mountImportUI(container, anchor, current) {
   drop.addEventListener('drop', e => readFile(e.dataTransfer?.files?.[0]));
   for (const c of [front.input, up.input, massIn]) c.onchange = () => raw && recompute(false);
   cancel.onclick = () => { raw = null; model = null; editor.classList.add('hidden'); say(current ? 'Import annulé : le robot actif est conservé.' : 'Import annulé.'); };
-  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); await storeModel({ ...model, mass: (+massIn.value || 454) / 1000 }); location.reload(); };
+  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); await storeModel({ ...model, mass: (+massIn.value || 454) / 1000 }); onChange(true); };
   if (globalThis.ResizeObserver) new ResizeObserver(() => model && draw()).observe(canvas);
 }

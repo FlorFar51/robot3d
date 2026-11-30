@@ -250,3 +250,9 @@ body.hockey.started #hockeyBoard{display:flex}
 .impActions .primary{display:block;width:auto;flex:1}
 .impActions .primary:disabled{opacity:.45;cursor:default}
 @media (max-width:560px){.impTop{grid-template-columns:1fr}.impDrop{padding:14px}.impHead{flex-direction:column;gap:8px}}
+
+/* ===== Langue : sélecteur FR / PT en haut à droite (sous la navigation une fois en jeu) ===== */
+#langSwitch{position:fixed;z-index:60;top:max(env(safe-area-inset-top),16px);right:16px;background:var(--sheet);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:0 0 0 1px var(--line),0 6px 18px rgba(0,0,0,.12)}
+#langSwitch button{min-width:44px;height:32px;padding:0 10px;font-size:13px;font-weight:600;letter-spacing:.02em}
+body.started #langSwitch{top:calc(max(env(safe-area-inset-top),16px) + 44px)}
+@media (max-width:650px){#menu{padding-top:52px}}
