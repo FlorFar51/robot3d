@@ -112,32 +112,37 @@ export function stepMatch(m, dt, puck) {
   return ev;
 }
 
-// Réglages de l'IA (27/11/2026), appris par auto-jeu sur le vrai moteur de jeu avec le robot importé (méthode CEM, voir PROJECT_CONTEXT.md) :
-// attaque réglée en 1v1 (10 générations), défenseur réglé en 2v2 (8 générations). Valeurs d'origine entre parenthèses.
-// Distances en unités de terrain (× arena.unit), angles en rad.
+// Réglages de l'IA. Valeurs d'ORIGINE du dépôt : un entraînement par auto-jeu (27/11/2026) avait été fait avec aiMode vrai, configuration que le jeu n'utilise PAS en
+// hockey (start(false) : les robots IA ont les mêmes paramètres de conduite que le joueur) ; dans la configuration réelle ces valeurs apprises perdaient (35 % de victoires
+// contre les valeurs d'origine) et ont donc été abandonnées. Distances en unités de terrain (× arena.unit), angles en rad.
 export const AI_TUNING = {
-  throttleMax: 0.81,   // gaz du niveau 10 (0,6) ; le niveau 1 reste à 0,3
-  behind: 2.53,        // distance du point d'approche derrière le palet (2,2)
-  push: 2.58,          // distance de poussée au-delà du palet vers le but (2,0)
-  alongMin: 0.48,     // palet en avant d'au moins ceci pour foncer droit (0,5)
-  latMax: 1.52,       // écart latéral maximal pour foncer droit (1,4)
-  nearSlow: 0.8,     // facteur de gaz près du palet (0,8)
-  nearDist: 3.76,      // distance « près du palet » (3,0)
-  gain: 1.52,          // gain de braquage (0,9)
-  angCut: 1.33,        // angle au-delà duquel le robot ne roule plus (1,2)
-  guardThr: 0.59,      // gaz relatif du défenseur (0,8)
-  guardX: 0.47,        // suivi latéral du palet par le défenseur (0,5)
-  guardSp: 4.36,       // écart entre défenseurs (4,0)
-  guardZ: 0.41,        // position du défenseur, fraction de la longueur depuis son but (0,32)
-  guardLim: 1.85,      // marge latérale du défenseur par rapport aux murs (2,0)
+  throttleMax: 0.6,   // gaz du niveau 10 ; le niveau 1 reste à 0,3
+  behind: 2.2,        // distance du point d'approche derrière le palet
+  push: 2,            // distance de poussée au-delà du palet vers le but
+  alongMin: 0.5,      // palet en avant d'au moins ceci pour foncer droit
+  latMax: 1.4,        // écart latéral maximal pour foncer droit
+  nearSlow: 0.8,      // facteur de gaz près du palet
+  nearDist: 3,        // distance « près du palet »
+  gain: 0.9,          // gain de braquage
+  angCut: 1.2,        // angle au-delà duquel le robot ne roule plus
+  clearZone: 0.4,     // contournement seulement si le palet est à moins de cette fraction de la longueur de la ligne de but défendu (1 = partout ; mesuré : partout, l'IA perdait 33 % de ses matchs en 2v2)
+  clear: 1.6,         // distance de contournement du palet quand il est sur la trajectoire vers le point d'approche (ajout 28/11/2026)
+  guardThr: 0.8,      // gaz relatif du défenseur
+  guardX: 0.8,        // suivi latéral du palet par le défenseur (origine 0,5 ; 0,8 le fait bouger davantage sans coût mesuré)
+  guardSp: 4,         // écart entre défenseurs
+  guardZ: 0.32,       // profondeur de base du défenseur, fraction de la longueur depuis le centre vers son but
+  guardK: 0,          // suivi en profondeur : fraction du chemin entre sa position de base et le palet (0 = position fixe, comportement d'origine)
+  guardDead: 0.8,     // zone morte du défenseur (unités) : il ne bouge pas s'il est plus près que cela de son point cible (origine 2)
+  guardLim: 2,        // marge latérale du défenseur par rapport aux murs
 };
 
 // Difficulté de l'IA, de 1 (débutant) à 10 (expert) : vitesse maximale, délai de réaction (s), erreur de visée (rad)
-// et approche « derrière le palet » (smart) à partir du niveau 6. Réglé par mesures (voir PROJECT_CONTEXT.md) : le gain de
+// et approche « derrière le palet » (smart, vrai à TOUS les niveaux : sans elle, le robot pousse le palet n'importe où, y compris dans son propre but ;
+// mesuré : niveau 5 sans smart = 2 buts adverses et 0 contre son camp sur 20 scénarios mais dont 18 sans but, niveau 3 = 2 buts contre son camp sur 2). Réglé par mesures (voir PROJECT_CONTEXT.md) : le gain de
 // vitesse est régulier de 0,3 à AI_TUNING.throttleMax ; l'anticipation du palet faisait perdre ; l'approche derrière le palet compte en 2v2.
 export function aiProfile(level) {
   const l = Math.min(10, Math.max(1, Math.round(Number.isFinite(level) ? level : 5))), t = (l - 1) / 9;
-  return { throttle: 0.3 + (AI_TUNING.throttleMax - 0.3) * t, delay: 0.3 * (1 - t), noise: 0.35 * (1 - t), smart: l >= 6 };
+  return { throttle: 0.3 + (AI_TUNING.throttleMax - 0.3) * t, delay: 0.3 * (1 - t), noise: 0.35 * (1 - t), smart: true };
 }
 
 // IA minimale : le robot le plus proche du palet l'attaque (il se place derrière le palet, sur l'axe
@@ -159,17 +164,34 @@ export function aiCommand({ self, team, slot, n, role, puck, arena, profile = ai
       // point d'approche derrière le palet, ramené dans le ring ; si on y est déjà (palet collé à un mur), on attaque le palet
       const sx = Math.max(-arena.width / 2 + u, Math.min(arena.width / 2 - u, px - dx * AI_TUNING.behind * u));
       const sz = Math.max(-arena.length / 2 + u, Math.min(arena.length / 2 - u, pz - dz * AI_TUNING.behind * u));
-      if (Math.hypot(sx - self.x, sz - self.z) < 0.8 * u) { tx = px; tz = pz; } else { tx = sx; tz = sz; }
+      if (Math.hypot(sx - self.x, sz - self.z) < 0.8 * u) { tx = px; tz = pz; }
+      else {
+        // Si le palet est sur le chemin vers le point d'approche (robot entre le palet et le but adverse), y aller en ligne droite le pousse vers
+        // son propre but (mesuré : tous les buts contre son camp du test à un robot). On passe d'abord sur le côté du palet.
+        const clear = AI_TUNING.clear * u, vx = sx - self.x, vz = sz - self.z, vv = vx * vx + vz * vz;
+        const k = vv > 0 ? ((px - self.x) * vx + (pz - self.z) * vz) / vv : 0;
+        const cx = self.x + vx * Math.max(0, Math.min(1, k)), cz = self.z + vz * Math.max(0, Math.min(1, k));
+        const nearOwnGoal = Math.abs(pz - own * arena.length / 2) < AI_TUNING.clearZone * arena.length;   // le contournement coûte du temps : seulement près de son but
+        if (nearOwnGoal && k > 0 && k < 1 && Math.hypot(px - cx, pz - cz) < clear) {
+          const qx = -dz, qz = dx;                                              // axe latéral, perpendiculaire à palet -> but adverse
+          const inside = (side) => { const wx = px + qx * side * clear * 1.5, wz = pz + qz * side * clear * 1.5; return Math.abs(wx) < arena.width / 2 - u && Math.abs(wz) < arena.length / 2 - u; };
+          let side = (self.x - px) * qx + (self.z - pz) * qz >= 0 ? 1 : -1;
+          if (!inside(side) && inside(-side)) side = -side;
+          tx = px + qx * side * clear * 1.5; tz = pz + qz * side * clear * 1.5;
+        } else { tx = sx; tz = sz; }
+      }
     }
   } else {
-    const lim = arena.width / 2 - AI_TUNING.guardLim * u;
+    // Défenseur : position de base (guardZ) + suivi latéral du palet (guardX) et, si guardK > 0, suivi en profondeur.
+    // Mesuré avec la position fixe d'origine : un défenseur reste immobile jusqu'à 91 % du temps (0,6 m parcourus en 40 s).
+    const lim = arena.width / 2 - AI_TUNING.guardLim * u, gz = own * arena.length * AI_TUNING.guardZ;
     tx = Math.max(-lim, Math.min(lim, puck.x * AI_TUNING.guardX + (slot - (n - 1) / 2) * AI_TUNING.guardSp * u));
-    tz = own * arena.length * AI_TUNING.guardZ;
+    tz = gz + (puck.z - gz) * AI_TUNING.guardK;
   }
   tx = Math.max(-arena.width / 2 + u, Math.min(arena.width / 2 - u, tx));
   tz = Math.max(-arena.length / 2 + u, Math.min(arena.length / 2 - u, tz));
   const dx = tx - self.x, dz = tz - self.z, dist = Math.hypot(dx, dz);
-  if (role !== 'chase' && dist < 2 * u) return { f: 0, t: 0 };
+  if (role !== 'chase' && dist < AI_TUNING.guardDead * u) return { f: 0, t: 0 };
   // angle signé (yaw positif = de +z vers +x) entre les crochets et la cible
   const ang = Math.atan2(self.fz * dx - self.fx * dz, self.fx * dx + self.fz * dz) + aimNoise;
   // t est une vitesse de rotation demandée (le robot l'asservit) : un simple gain proportionnel sur l'angle suffit, sans dépassement
