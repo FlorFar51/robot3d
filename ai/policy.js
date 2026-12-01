@@ -24,12 +24,13 @@ export function createController(policy, { hz = 30 } = {}) {
         if (i) {
           s.busy = true;
           const feat = egoFeatures({ self: { ...i.self, f: s.f, t: s.tt }, opp: i.opp, puck: i.puck, arena: i.arena, team: i.team });
-          Promise.resolve().then(() => policy.run(feat)).then((o) => { if (o && Number.isFinite(o[0]) && Number.isFinite(o[1])) { s.f = clamp(o[0]); s.tt = clamp(o[1]); } })
+          s.p = Promise.resolve().then(() => policy.run(feat)).then((o) => { if (o && Number.isFinite(o[0]) && Number.isFinite(o[1])) { s.f = clamp(o[0]); s.tt = clamp(o[1]); } })
             .catch(() => { this.errors++; }).finally(() => { s.busy = false; });
         }
       }
       return { f: s.f, t: s.tt };
     },
-    reset(key) { st.delete(key); },
+    reset(key) { key === undefined ? st.clear() : st.delete(key); },
+    settle() { return Promise.all([...st.values()].map((s) => s.p)); },   // attend les inférences en vol (évaluation déterministe)
   };
 }
