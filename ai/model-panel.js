@@ -11,7 +11,7 @@ export function mount({ arena, parent = document.body }) {
   el.innerHTML = '<div class="row" style="margin-top:6px"><span>IA adverse</span><select data-m></select><button data-i>Importer</button><button data-r title="Retirer ce modèle">✕</button><input data-f type="file" accept=".onnx,.json" multiple hidden></div><div data-s></div>';
   parent.appendChild(el);
   const sel = el.querySelector('[data-m]'), file = el.querySelector('[data-f]'), say = (t) => { el.querySelector('[data-s]').textContent = t; };
-  let ctl = null;
+  let ctl = null, team = 1;
 
   async function refresh(pick) {
     const l = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
@@ -44,7 +44,12 @@ export function mount({ arena, parent = document.body }) {
   };
   refresh(localStorage.getItem(SEL) || '').then(() => choose(sel.value));
   return {
-    drives: (R) => !!ctl && R.team === 1,
+    drives: (R) => !!ctl && R.team === team,
     cmd: (R, dt, getInputs) => ctl.cmd(R.index, dt, getInputs),
+    setTeam: (t) => { team = t; },            // équipe pilotée par le modèle (1 par défaut ; -1 = aucune)
+    reset: () => ctl && ctl.reset(),
+    settle: () => (ctl ? ctl.settle() : Promise.resolve()),
+    get active() { return !!ctl; },
+    get info() { return sel.value ? { id: sel.value } : null; },
   };
 }
