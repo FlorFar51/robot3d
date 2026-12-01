@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Behavioral Cloning 1v1 : dataset.json (node training/export_dataset.mjs ...) -> models/ctrl1v1_<date>.onnx + .json.
+Ne remplace jamais un modèle existant. --dry-run : prépare et décrit les données sans PyTorch."""
+import argparse, hashlib, json, sys, time
+from pathlib import Path
+import numpy as np
+
+NEG = ['puck_l', 'puck_sin', 'puck_vl', 'self_vl', 'self_w', 'opp_l', 'opp_vl', 'goalAtk_l', 'goalOwn_l', 'prev_t']  # signe inversé par symétrie gauche/droite
+SWAP = ('wall_xp', 'wall_xm')
+
+
+def load(path):
+    raw = Path(path).read_bytes()
+    d = json.loads(raw)
+    return d, np.asarray(d['X'], np.float32), np.asarray(d['Y'], np.float32), np.asarray(d['sid']), hashlib.sha256(raw).hexdigest()
+
+
+def split(sid, n, frac=0.15):
+    """Validation = dernières sessions (>=2 sessions) sinon fin de la session (pas de mélange temporel)."""
+    ids = np.unique(sid)
+    if len(ids) >= 2:
+        k = max(1, int(round(len(ids) * frac)))
+        va = np.isin(sid, ids[-k:])
+    else:
+        va = np.arange(n) >= int(n * (1 - frac))
+    return ~va, va
+
+
+def mirror(X, Y, names):
+    ix = {n: i for i, n in enumerate(names)}
+    M, Ym = X.copy(), Y.copy()
+    for n in NEG: M[:, ix[n]] *= -1
+    a, b = ix[SWAP[0]], ix[SWAP[1]]
+    M[:, [a, b]] = M[:, [b, a]]
+    Ym[:, 1] *= -1
+    return M, Ym
+
+
+def prepare(args):
+    d, X, Y, sid, sha = load(args.dataset)
+    tr, va = split(sid, len(X))
+    Xt, Yt = X[tr], Y[tr]
+    if not args.no_mirror:
+        Xm, Ym = mirror(Xt, Yt, d['feature_names'])
+        Xt, Yt = np.concatenate([Xt, Xm]), np.concatenate([Yt, Ym])
+    return d, Xt, Yt, X[va], Y[va], sha
+
+
+def train(args):
+    import torch, torch.nn as nn
+    torch.manual_seed(args.seed); np.random.seed(args.seed)
+    d, Xt, Yt, Xv, Yv, sha = prepare(args)
+    if len(Xv) < 50: sys.exit('Validation trop petite : enregistre plus de données.')
+    mean, std = Xt.mean(0), np.maximum(Xt.std(0), 1e-3)
+
+    class Net(nn.Module):   # la normalisation est DANS le graphe ONNX : le jeu envoie les features brutes
+        def __init__(s):
+            super().__init__()
+            s.register_buffer('mean', torch.tensor(mean)); s.register_buffer('std', torch.tensor(std))
+            dims = [Xt.shape[1]] + [args.hidden] * args.layers
+            seq = []
+            for a, b in zip(dims, dims[1:]): seq += [nn.Linear(a, b), nn.Tanh()]
+            s.net = nn.Sequential(*seq, nn.Linear(dims[-1], 2), nn.Tanh())
+        def forward(s, x): return s.net((x - s.mean) / s.std)
+
+    m = Net()
+    opt = torch.optim.AdamW(m.parameters(), lr=args.lr, weight_decay=1e-5)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.epochs)
+    xt, yt, xv, yv = map(torch.tensor, (Xt, Yt, Xv, Yv))
+    lossf = nn.MSELoss() if args.loss == 'mse' else nn.SmoothL1Loss(beta=0.1)
+    best, bad, state = 1e9, 0, None
+    for ep in range(args.epochs):
+        m.train(); p = torch.randperm(len(xt))
+        for i in range(0, len(p), args.batch):
+            b = p[i:i + args.batch]; opt.zero_grad(); lossf(m(xt[b]), yt[b]).backward(); opt.step()
+        sched.step(); m.eval()
+        with torch.no_grad(): v = nn.functional.mse_loss(m(xv), yv).item()
+        if v < best - 1e-6: best, bad, state = v, 0, {k: t.clone() for k, t in m.state_dict().items()}
+        else: bad += 1
+        if ep % 5 == 0 or bad == 0: print(f'epoch {ep:3d}  val_mse {v:.4f}  best {best:.4f}')
+        if bad >= args.patience: print('arrêt anticipé'); break
+    m.load_state_dict(state); m.eval()
+    with torch.no_grad(): pv = m(xv).numpy()
+    mse = ((pv - Yv) ** 2).mean(0); var = Yv.var(0) + 1e-9
+    base = ((Yv - Yt.mean(0)) ** 2).mean(0)
+    metrics = {'val_mse_f': float(mse[0]), 'val_mse_t': float(mse[1]), 'baseline_mse_f': float(base[0]), 'baseline_mse_t': float(base[1]),
+               'r2_f': float(1 - mse[0] / var[0]), 'r2_t': float(1 - mse[1] / var[1]), 'sign_agree_f': float((np.sign(pv[:, 0]) == np.sign(Yv[:, 0])).mean())}
+    print(json.dumps(metrics, indent=1))
+
+    name = time.strftime('ctrl1v1_%Y%m%d-%H%M%S'); out = Path(args.out); out.mkdir(exist_ok=True)
+    onnx_p, json_p = out / f'{name}.onnx', out / f'{name}.json'
+    if onnx_p.exists() or json_p.exists(): sys.exit('Fichier existant : refus d’écraser un modèle.')
+    dummy = torch.zeros(1, Xt.shape[1])
+    kw = dict(input_names=['features'], output_names=['cmd'], dynamic_axes={'features': {0: 'batch'}, 'cmd': {0: 'batch'}}, opset_version=17)
+    try: torch.onnx.export(m, dummy, str(onnx_p), dynamo=False, **kw)
+    except TypeError: torch.onnx.export(m, dummy, str(onnx_p), **kw)
+    try:   # vérification : ONNX == PyTorch
+        import onnxruntime as ort
+        s = ort.InferenceSession(str(onnx_p)); x = Xv[:256]
+        diff = float(np.abs(s.run(None, {'features': x})[0] - m(torch.tensor(x)).detach().numpy()).max())
+        assert diff < 1e-4, f'écart ONNX/PyTorch {diff}'; print(f'ONNX vérifié (écart max {diff:.2e})')
+    except ImportError: print('onnxruntime absent : vérification ONNX sautée')
+    json_p.write_text(json.dumps({'schema': 1, 'kind': 'ctrl1v1', 'name': name, 'created': time.strftime('%Y-%m-%dT%H:%M:%S'),
+        'feature_names': d['feature_names'], 'feature_dim': len(d['feature_names']), 'outputs': ['f', 't'], 'hz': d['hz'], 'arena': d['arena'],
+        'hyper': {k: getattr(args, k) for k in ('hidden', 'layers', 'epochs', 'lr', 'batch', 'loss', 'seed', 'no_mirror')},
+        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions']}, 'metrics': metrics}, indent=1))
+    print(f'-> {onnx_p}\n-> {json_p}')
+
+
+if __name__ == '__main__':
+    a = argparse.ArgumentParser()
+    a.add_argument('dataset'); a.add_argument('--out', default='models')
+    a.add_argument('--hidden', type=int, default=64); a.add_argument('--layers', type=int, default=3)
+    a.add_argument('--epochs', type=int, default=80); a.add_argument('--lr', type=float, default=2e-3)
+    a.add_argument('--batch', type=int, default=512); a.add_argument('--patience', type=int, default=15)
+    a.add_argument('--loss', choices=['mse', 'huber'], default='mse'); a.add_argument('--seed', type=int, default=0)
+    a.add_argument('--no-mirror', action='store_true'); a.add_argument('--dry-run', action='store_true')
+    args = a.parse_args()
+    if args.dry_run:
+        d, Xt, Yt, Xv, Yv, _ = prepare(args)
+        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f}')
+    else: train(args)
