@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTracker, derive, emptySums } from './metrics.js';
-import { runEvaluation, summarize, wilson, formatSummary } from './evaluate.js';
+import { runEvaluation, summarize, wilson, formatSummary, warnings } from './evaluate.js';
 
 const dt = 1 / 60, L = 10;
 const robot = (team, o = {}) => ({ team, x: 0, z: team === 0 ? 3 : -3, fx: 0, fz: team === 0 ? -1 : 1, vx: 0, vz: 0, f: 0, t: 0, stuck: false, ...o });
@@ -49,15 +49,15 @@ const fakeEnv = (scores) => {
 
 test('runner : côtés alternés, agrégation V-N-D, begin/end toujours appelés', async () => {
   const env = fakeEnv([[0, 2], [1, 1], [3, 0], [0, 1]]);   // match i : focus = i%2 (0,1,0,1) -> focus=0:L, focus=1:D, focus=0:W, focus=1:W
-  const r = await runEvaluation({ env, n: 4, mode: 'model', level: 7, arenaL: L });
+  const r = await runEvaluation({ env, n: 4, level: 7, arenaL: L });
   assert.deepEqual([r.summary.W, r.summary.D, r.summary.L], [2, 1, 1]); assert.deepEqual([r.summary.gf, r.summary.ga], [5, 3]);
   assert.deepEqual(env.log.filter((x) => Array.isArray(x)).map((x) => x[1]), [0, 1, 0, 1]); assert.equal(env.log.at(-1), 'end');
   assert.ok(formatSummary(r.summary).includes('V-N-D 2-1-1'));
 });
 
-test('runner : mode contrôle = aucun modèle, annulation et erreurs de vérification', async () => {
-  const env = fakeEnv([[1, 0], [1, 0]]);
-  const r = await runEvaluation({ env, n: 2, mode: 'control', level: 5, arenaL: L }); assert.deepEqual(env.log.filter(Array.isArray).map((x) => x[1]), [-1, -1]);
+test('runner : graines par match, annulation, erreurs de vérification', async () => {
+  const env = fakeEnv([[1, 0], [1, 0]]), seeds = []; env.seed = (x) => seeds.push(x);
+  await runEvaluation({ env, n: 2, seed: 100, arenaL: L }); assert.deepEqual(seeds, [100, 101]);
   const e2 = fakeEnv([[1, 0]]); let c = false; e2.step = () => { c = true; };
   const r2 = await runEvaluation({ env: e2, n: 5, arenaL: L, cancelled: () => c }); assert.equal(r2.n, 0); assert.equal(e2.log.at(-1), 'end');
   await assert.rejects(runEvaluation({ env: { ...fakeEnv([]), check: () => 'humains présents' }, n: 1, arenaL: L }), /humains/);
@@ -67,4 +67,33 @@ test('summarize : match interrompu signalé, vide sans plantage', () => {
   assert.equal(summarize([]).n, 0);
   const z = emptySums(), s = summarize([{ focus: 0, score: [0, 0], timeout: true, metrics: [z, z] }]);
   assert.equal(s.timeouts, 1); assert.equal(s.D, 1);
+});
+
+test('détail par côté dans le résumé', async () => {
+  const r = await runEvaluation({ env: fakeEnv([[0, 2], [1, 1], [3, 0], [0, 1]]), n: 4, arenaL: L });
+  assert.deepEqual(r.summary.bySide.map((x) => [x.n, x.W, x.D, x.L]), [[2, 1, 0, 1], [2, 1, 1, 0]]);
+  assert.ok(formatSummary(r.summary).includes('candidat côté rouge'));
+});
+
+test('avertissements : victoires sans maîtrise et petit échantillon', () => {
+  const s = { n: 10, score: 0.9, timeouts: 1, focus: { idleFrac: 0.66, stuckPerMin: 28, possessionFrac: 0.08, recoveryRate: 0.4 } }, w = warnings(s).join(' | ');
+  assert.match(w, /N = 10/); assert.match(w, /Victoires sans maîtrise.*inactif 66 %.*28 blocages\/min.*possession 8 %.*dégagés 40 %/); assert.match(w, /interrompu/);
+  assert.deepEqual(warnings({ n: 30, score: 0.9, timeouts: 0, focus: { idleFrac: 0.1, stuckPerMin: 2, possessionFrac: 0.4, recoveryRate: 1 } }), []);
+});
+
+test('nouvelles métriques : durée et taux de dégagement des blocages, possession, recherche, progression, oscillations', () => {
+  const tr = createTracker({ dt, arenaL: L });
+  const far = (o = {}) => st({ puck: { x: 0, z: -4, vx: 0, vz: 0 }, robots: [robot(0, { z: 4, ...o }), robot(1)] });
+  for (let i = 0; i < 60; i++) tr.update(far({ stuck: i >= 10 && i < 40 }));                     // 1 blocage de 0,5 s, dégagé ; robot loin et immobile = recherche
+  for (let i = 0; i < 30; i++) tr.update(far({ stuck: true }));                                  // 2e blocage jamais dégagé avant la fin du jeu
+  tr.update(st({ phase: 'goal' }));
+  const d = derive(tr.result()[0]);
+  assert.equal(tr.result()[0].stuck, 2); assert.equal(tr.result()[0].stuckEnd, 1);
+  assert.ok(Math.abs(d.stuckDurSec - 0.5) < 0.05, `dur=${d.stuckDurSec}`); assert.equal(d.recoveryRate, 0.5); assert.ok(d.searchFrac > 0.9);
+  const t2 = createTracker({ dt, arenaL: L });
+  for (let i = 0; i < 30; i++) t2.update(st({ puck: { x: 0, z: 0.5 - i * 0.02, vx: 0, vz: -1 }, robots: [robot(0, { z: 1.2 }), robot(1)] }));   // touche puis le palet avance vers -z
+  const e = derive(t2.result()[0]); assert.ok(e.progPerMin > 0 && e.possessionFrac > 0.5);
+  const t3 = createTracker({ dt, arenaL: L });
+  for (let i = 0; i < 60; i++) t3.update(st({ robots: [robot(0, { t: i % 2 ? 1 : -1, f: -1 }), robot(1)] }));
+  const g = derive(t3.result()[0]); assert.ok(g.flipsPerMin > 1000 && g.jerk > 1);                // cap qui oscille à chaque pas = très instable
 });

@@ -1,36 +1,46 @@
-// Panneau d'évaluation : N matchs automatisés (modèle vs IA de base, côtés alternés, ou contrôle IA vs IA). Historique conservé et exportable.
+// Section ③ « Évaluer » : N matchs automatisés, candidat (A) contre adversaire (B), côtés alternés, mêmes graines pour tous les candidats.
+// A et B = IA de base ou n'importe quel modèle (nouveau modèle contre modèle de référence, contrôle IA de base contre IA de base...).
 import { runEvaluation, formatSummary } from './evaluate.js';
 import { idbBackend, download } from './store.js';
 
 const yieldUI = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });   // non bridé en onglet masqué
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
   const db = idbBackend('robotPushLab-evals'), el = document.createElement('div');
-  el.innerHTML = `<div class="row" style="margin-top:6px"><button data-go>Évaluer</button><label>N <input data-n type="number" min="2" max="100" value="10" style="width:44px"></label>
-    <label>niv. <input data-l type="number" min="1" max="10" value="${level}" style="width:38px"></label><select data-mode><option value="model">Modèle vs IA</option><option value="control">Contrôle IA vs IA</option></select><button data-h>Historique</button></div>
-    <div data-p></div><pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:200px" hidden></pre><ul data-hist hidden></ul>`;
+  el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
+    <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
+    <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
+    <div class="row"><button data-go>▶ Lancer</button><button data-h>Historique</button></div><div data-p></div>
+    <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
   parent.appendChild(el);
-  const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]');
+  const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
   let busy = false, stop = false;
 
+  model.subscribe((ms) => {
+    const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(model.label(m.id))}</option>`).join('');
+    selA.innerHTML = selB.innerHTML = opts;
+    selA.value = ms.some((m) => m.id === a) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
+    selB.value = ms.some((m) => m.id === b) ? b : '';
+  });
   async function renderHist() {
     const l = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
-    hist.innerHTML = l.map((m) => `<li><span>${m.created.slice(5, 16).replace('T', ' ')} · ${m.label} · ${m.W}-${m.D}-${m.L} · ${Math.round(m.score * 100)} %</span><span><button data-x="${m.id}">Exporter</button> <button data-d="${m.id}">✕</button></span></li>`).join('') || '<li>Aucune évaluation</li>';
+    hist.innerHTML = l.map((m) => `<li><span>${m.created.slice(5, 16).replace('T', ' ')} · ${esc(m.label)} · ${m.W}-${m.D}-${m.L} · ${Math.round(m.score * 100)} % (N=${m.n})</span><span><button data-x="${m.id}">Exporter</button> <button data-d="${m.id}">✕</button></span></li>`).join('') || '<li>Aucune évaluation</li>';
   }
   async function start() {
-    const mode = $('[data-mode]').value, n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0;
-    if (mode === 'model' && !model.active) { pr.textContent = 'Choisis d’abord un modèle (IA adverse).'; return; }
+    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, a = selA.value, b = selB.value;
     busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
     try {
-      const rep = await runEvaluation({ env, n, mode, level: lvl, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (i, t) => { pr.textContent = `Match ${i}/${t}…`; } });
+      await model.prepareEval(a, b);
+      const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (i, t) => { pr.textContent = `Match ${i}/${t}…`; } });
       if (!rep.n) { pr.textContent = 'Aucun match terminé.'; return; }
-      const label = (mode === 'model' ? `${model.info?.id || 'modèle'} vs niv.${lvl}` : `contrôle niv.${lvl}`) + (model.recovery ? ' · dég.renforcé' : ' · dég.classique'), s = rep.summary;
-      rep.label = label; rep.model = model.info; rep.recovery = model.recovery; rep.created = new Date().toISOString(); rep.arena = { width: arena.width, length: arena.length };
-      out.textContent = label + '\n' + formatSummary(s, mode === 'model' ? ['Modèle', 'IA de base'] : ['Éq. 1', 'Éq. 0']); out.hidden = false; pr.textContent = stop ? 'Annulé (résultats partiels).' : 'Terminé.';
-      await db.put({ id: `e_${Date.now().toString(36)}`, created: rep.created, label, W: s.W, D: s.D, L: s.L, score: s.score }, rep);
+      const la = model.label(a), lb = model.label(b), label = `${la} vs ${lb}` + (a === b && !a ? '' : '') + ` · niv.${lvl} · ${model.recovery ? 'dég.renforcé' : 'dég.classique'}`, s = rep.summary;
+      Object.assign(rep, { label, A: { id: a, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
+      out.textContent = label + '\n' + formatSummary(s, [la, lb]); out.hidden = false; pr.textContent = stop ? 'Annulé (résultats partiels).' : 'Terminé.';
+      await db.put({ id: `e_${Date.now().toString(36)}`, created: rep.created, label, W: s.W, D: s.D, L: s.L, score: s.score, n: s.n }, rep);
       renderHist();
     } catch (e) { pr.textContent = 'Évaluation impossible : ' + e.message; }
-    busy = false; go.textContent = 'Évaluer';
+    model.endEval(); busy = false; go.textContent = '▶ Lancer';
   }
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return; b.blur();

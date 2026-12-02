@@ -18,7 +18,7 @@ export function createRecorder({ hz = 30, blocks = BLOCKS_1V1 } = {}) {
       header = { schema: SCHEMA, mode: blocks.length === 2 ? '1v1' : '2v2', hz, blocks, cols: columns(blocks),
         cmd_convention: 'f<0 = crochets en avant ; t>0 = tourner a droite ; valeurs dans [-1,1]',
         alignment: 'etat avant le pas physique ; f,t = commandes appliquees pendant ce pas',
-        ctl: { 0: 'human', 1: 'baseline_ai' }, ...meta };
+        ctl: { 0: 'human', 1: 'baseline_ai', 2: 'model' }, ...meta };
     },
     pause() { brk = true; },
     tick(dt, getFrame) {

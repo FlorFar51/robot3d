@@ -28,7 +28,7 @@ export function createStore(backend) {
     async put({ id, header, jsonl }) {
       const now = new Date().toISOString();
       const old = await backend.get(id);
-      const meta = { id, mode: header.mode, schema: header.schema, created: old?.meta.created || now, updated: now, samples: header.samples, duration: header.duration, bytes: jsonl.length };
+      const meta = { id, mode: header.mode, schema: header.schema, created: old?.meta.created || now, updated: now, samples: header.samples, duration: header.duration, bytes: jsonl.length, dagger: !!header.dagger };
       await backend.put(meta, jsonl); return meta;
     },
     get: (id) => backend.get(id),

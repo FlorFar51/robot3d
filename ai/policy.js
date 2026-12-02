@@ -30,6 +30,7 @@ export function createController(policy, { hz = 30 } = {}) {
       }
       return { f: s.f, t: s.tt };
     },
+    observe(key, c) { let s = st.get(key); if (!s) st.set(key, s = { t: period, busy: false, f: 0, tt: 0 }); s.f = clamp(c.f); s.tt = clamp(c.t); },
     reset(key) { key === undefined ? st.clear() : st.delete(key); },
     settle() { return Promise.all([...st.values()].map((s) => s.p)); },   // attend les inférences en vol (évaluation déterministe)
   };
