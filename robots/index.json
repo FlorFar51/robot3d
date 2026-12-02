@@ -4,13 +4,15 @@
     "name": "Flora",
     "size": 2679344,
     "mtime": 1796236662865,
-    "flipFront" : true,
-    "flipUp" : true
+    "flipFront" : 1,
+    "flipUp" : 1
   },
   {
     "file": "Formula_Hockey.step",
     "name": "Formula Hockey",
     "size": 1512105,
-    "mtime": 1796236662870
+    "mtime": 1796236662870,
+    "flipFront" : 1,
+    "flipUp" : 1
   }
 ]
