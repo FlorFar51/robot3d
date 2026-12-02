@@ -12,17 +12,24 @@ SWAP = ('wall_xp', 'wall_xm')
 def load(path):
     raw = Path(path).read_bytes()
     d = json.loads(raw)
-    return d, np.asarray(d['X'], np.float32), np.asarray(d['Y'], np.float32), np.asarray(d['sid']), hashlib.sha256(raw).hexdigest()
+    w = np.asarray(d.get('w', [1.0] * len(d['X'])), np.float32)   # anciens datasets sans poids : tout à 1
+    return d, np.asarray(d['X'], np.float32), np.asarray(d['Y'], np.float32), np.asarray(d['sid']), hashlib.sha256(raw).hexdigest(), w
 
 
-def split(sid, n, frac=0.15):
-    """Validation = dernières sessions (>=2 sessions) sinon fin de la session (pas de mélange temporel)."""
+def split(sid, n, sessions, frac=0.15):
+    """Validation sans fuite temporelle. >=2 sessions de démonstration : les dernières (≈15 %) servent à valider ; les sessions DAgger restent
+    en entraînement (sauf la plus récente quand il y en a >=3). Sinon : la fin (15 %) de chaque session."""
     ids = np.unique(sid)
-    if len(ids) >= 2:
-        k = max(1, int(round(len(ids) * frac)))
-        va = np.isin(sid, ids[-k:])
+    dag = [int(i) for i in ids if sessions[int(i)].get('dagger')]
+    hum = [int(i) for i in ids if int(i) not in dag]
+    val = set()
+    if len(hum) >= 2: val |= set(hum[-max(1, int(round(len(hum) * frac))):])
+    if len(dag) >= 3: val.add(dag[-1])
+    if val: va = np.isin(sid, list(val))
     else:
-        va = np.arange(n) >= int(n * (1 - frac))
+        va = np.zeros(n, bool)
+        for i in ids:
+            idx = np.where(sid == i)[0]; va[idx[int(len(idx) * (1 - frac)):]] = True
     return ~va, va
 
 
@@ -37,21 +44,24 @@ def mirror(X, Y, names):
 
 
 def prepare(args):
-    d, X, Y, sid, sha = load(args.dataset)
-    tr, va = split(sid, len(X))
-    Xt, Yt = X[tr], Y[tr]
+    d, X, Y, sid, sha, W = load(args.dataset)
+    tr, va = split(sid, len(X), d['sessions'])
+    Xt, Yt, Wt = X[tr], Y[tr], W[tr]
     if not args.no_mirror:
         Xm, Ym = mirror(Xt, Yt, d['feature_names'])
-        Xt, Yt = np.concatenate([Xt, Xm]), np.concatenate([Yt, Ym])
-    return d, Xt, Yt, X[va], Y[va], sha
+        Xt, Yt, Wt = np.concatenate([Xt, Xm]), np.concatenate([Yt, Ym]), np.concatenate([Wt, Wt])
+    return d, Xt, Yt, Wt, X[va], Y[va], sha
 
 
 def train(args):
     import torch, torch.nn as nn
     torch.manual_seed(args.seed); np.random.seed(args.seed)
-    d, Xt, Yt, Xv, Yv, sha = prepare(args)
+    d, Xt, Yt, Wt, Xv, Yv, sha = prepare(args)
     if len(Xv) < 50: sys.exit('Validation trop petite : enregistre plus de données.')
     mean, std = Xt.mean(0), np.maximum(Xt.std(0), 1e-3)
+    ck = None
+    if args.init:   # fine-tuning : on repart des poids ET de la normalisation du modèle parent (mêmes entrées, même architecture)
+        ck = torch.load(args.init, map_location='cpu'); mean, std = ck['mean'].numpy(), ck['std'].numpy(); args.hidden, args.layers = ck['hidden'], ck['layers']
 
     class Net(nn.Module):   # la normalisation est DANS le graphe ONNX : le jeu envoie les features brutes
         def __init__(s):
@@ -64,15 +74,17 @@ def train(args):
         def forward(s, x): return s.net((x - s.mean) / s.std)
 
     m = Net()
+    if ck: m.load_state_dict(ck['state'])
     opt = torch.optim.AdamW(m.parameters(), lr=args.lr, weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.epochs)
-    xt, yt, xv, yv = map(torch.tensor, (Xt, Yt, Xv, Yv))
-    lossf = nn.MSELoss() if args.loss == 'mse' else nn.SmoothL1Loss(beta=0.1)
+    xt, yt, wt, xv, yv = map(torch.tensor, (Xt, Yt, Wt, Xv, Yv))
+    base = nn.MSELoss(reduction='none') if args.loss == 'mse' else nn.SmoothL1Loss(beta=0.1, reduction='none')
+    lossf = lambda p, y, w: (base(p, y).mean(1) * w).sum() / w.sum()   # corrections DAgger pondérées
     best, bad, state = 1e9, 0, None
     for ep in range(args.epochs):
         m.train(); p = torch.randperm(len(xt))
         for i in range(0, len(p), args.batch):
-            b = p[i:i + args.batch]; opt.zero_grad(); lossf(m(xt[b]), yt[b]).backward(); opt.step()
+            b = p[i:i + args.batch]; opt.zero_grad(); lossf(m(xt[b]), yt[b], wt[b]).backward(); opt.step()
         sched.step(); m.eval()
         with torch.no_grad(): v = nn.functional.mse_loss(m(xv), yv).item()
         if v < best - 1e-6: best, bad, state = v, 0, {k: t.clone() for k, t in m.state_dict().items()}
@@ -88,8 +100,9 @@ def train(args):
     print(json.dumps(metrics, indent=1))
 
     name = time.strftime('ctrl1v1_%Y%m%d-%H%M%S'); out = Path(args.out); out.mkdir(exist_ok=True)
-    onnx_p, json_p = out / f'{name}.onnx', out / f'{name}.json'
-    if onnx_p.exists() or json_p.exists(): sys.exit('Fichier existant : refus d’écraser un modèle.')
+    onnx_p, json_p, pt_p = out / f'{name}.onnx', out / f'{name}.json', out / f'{name}.pt'
+    if onnx_p.exists() or json_p.exists() or pt_p.exists(): sys.exit('Fichier existant : refus d’écraser un modèle.')
+    torch.save({'state': m.state_dict(), 'mean': torch.tensor(mean), 'std': torch.tensor(std), 'hidden': args.hidden, 'layers': args.layers}, pt_p)   # pour le fine-tuning (--init)
     dummy = torch.zeros(1, Xt.shape[1])
     kw = dict(input_names=['features'], output_names=['cmd'], dynamic_axes={'features': {0: 'batch'}, 'cmd': {0: 'batch'}}, opset_version=17)
     try: torch.onnx.export(m, dummy, str(onnx_p), dynamo=False, **kw)
@@ -102,9 +115,10 @@ def train(args):
     except ImportError: print('onnxruntime absent : vérification ONNX sautée')
     json_p.write_text(json.dumps({'schema': 1, 'kind': 'ctrl1v1', 'name': name, 'created': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'feature_names': d['feature_names'], 'feature_dim': len(d['feature_names']), 'outputs': ['f', 't'], 'hz': d['hz'], 'arena': d['arena'],
+        'label': args.label, 'parent': Path(args.init).stem if args.init else None,
         'hyper': {k: getattr(args, k) for k in ('hidden', 'layers', 'epochs', 'lr', 'batch', 'loss', 'seed', 'no_mirror')},
-        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions']}, 'metrics': metrics}, indent=1))
-    print(f'-> {onnx_p}\n-> {json_p}')
+        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum())}, 'metrics': metrics}, indent=1))
+    print(f'-> {onnx_p}\n-> {json_p}\n-> {pt_p}')
 
 
 if __name__ == '__main__':
@@ -115,8 +129,9 @@ if __name__ == '__main__':
     a.add_argument('--batch', type=int, default=512); a.add_argument('--patience', type=int, default=15)
     a.add_argument('--loss', choices=['mse', 'huber'], default='mse'); a.add_argument('--seed', type=int, default=0)
     a.add_argument('--no-mirror', action='store_true'); a.add_argument('--dry-run', action='store_true')
+    a.add_argument('--init', help='modèle .pt parent à affiner (fine-tuning : utiliser un lr plus faible, ex. 5e-4)'); a.add_argument('--label', default='', help='nom lisible affiché dans le jeu')
     args = a.parse_args()
     if args.dry_run:
-        d, Xt, Yt, Xv, Yv, _ = prepare(args)
-        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f}')
+        d, Xt, Yt, Wt, Xv, Yv, _ = prepare(args)
+        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f} | poids >1 : {int((Wt > 1).sum())}')
     else: train(args)
