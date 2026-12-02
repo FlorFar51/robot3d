@@ -8,9 +8,11 @@ const getOrt = () => ortP || (ortP = import(ORT + 'ort.min.mjs').then((m) => { c
 
 export function mount({ arena, parent = document.body }) {
   const db = idbBackend('robotPushLab-models'), el = document.createElement('div');
-  el.innerHTML = '<div class="row" style="margin-top:6px"><span>IA adverse</span><select data-m></select><button data-i>Importer</button><button data-r title="Retirer ce modèle">✕</button><input data-f type="file" accept=".onnx,.json" multiple hidden></div><div data-s></div>';
+  el.innerHTML = '<div class="row" style="margin-top:6px"><span>IA adverse</span><select data-m></select><button data-i>Importer</button><button data-r title="Retirer ce modèle">✕</button><input data-f type="file" accept=".onnx,.json" multiple hidden></div><label><input data-rv type="checkbox"> Dégagement renforcé (tous les robots IA)</label><div data-s></div>';
   parent.appendChild(el);
   const sel = el.querySelector('[data-m]'), file = el.querySelector('[data-f]'), say = (t) => { el.querySelector('[data-s]').textContent = t; };
+  const rv = el.querySelector('[data-rv]'); rv.checked = localStorage.getItem('robotPushLabAiRecov') !== '0';
+  rv.onchange = () => { rv.blur(); try { localStorage.setItem('robotPushLabAiRecov', rv.checked ? '1' : '0'); } catch {} };
   let ctl = null, team = 1;
 
   async function refresh(pick) {
@@ -49,6 +51,7 @@ export function mount({ arena, parent = document.body }) {
     setTeam: (t) => { team = t; },            // équipe pilotée par le modèle (1 par défaut ; -1 = aucune)
     reset: () => ctl && ctl.reset(),
     settle: () => (ctl ? ctl.settle() : Promise.resolve()),
+    get recovery() { return rv.checked; },
     get active() { return !!ctl; },
     get info() { return sel.value ? { id: sel.value } : null; },
   };

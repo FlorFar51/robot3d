@@ -24,8 +24,8 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
     try {
       const rep = await runEvaluation({ env, n, mode, level: lvl, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (i, t) => { pr.textContent = `Match ${i}/${t}…`; } });
       if (!rep.n) { pr.textContent = 'Aucun match terminé.'; return; }
-      const label = mode === 'model' ? `${model.info?.id || 'modèle'} vs niv.${lvl}` : `contrôle niv.${lvl}`, s = rep.summary;
-      rep.label = label; rep.model = model.info; rep.created = new Date().toISOString(); rep.arena = { width: arena.width, length: arena.length };
+      const label = (mode === 'model' ? `${model.info?.id || 'modèle'} vs niv.${lvl}` : `contrôle niv.${lvl}`) + (model.recovery ? ' · dég.renforcé' : ' · dég.classique', s = rep.summary;
+      rep.label = label; rep.model = model.info; rep.recovery = model.recovery; rep.created = new Date().toISOString(); rep.arena = { width: arena.width, length: arena.length };
       out.textContent = label + '\n' + formatSummary(s, mode === 'model' ? ['Modèle', 'IA de base'] : ['Éq. 1', 'Éq. 0']); out.hidden = false; pr.textContent = stop ? 'Annulé (résultats partiels).' : 'Terminé.';
       await db.put({ id: `e_${Date.now().toString(36)}`, created: rep.created, label, W: s.W, D: s.D, L: s.L, score: s.score }, rep);
       renderHist();
