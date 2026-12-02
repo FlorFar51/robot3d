@@ -287,3 +287,9 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 ## 02/12/2026 — Orientation Formula Hockey, outils IA
 - **Formula Hockey** : préréglage importé avec `flipFront` + `flipUp` (réglages « Inverser l'avant » et « Retourner haut / bas ») par défaut (`robots.js`, `CACHE_V = 2`). **Les sessions et modèles IA enregistrés avant ce changement ont été faits avec l'ancienne orientation : à réenregistrer / réentraîner.**
 - **Outils IA (`?airec=1`)** : dossier `ai/` (recorder 1v1, dataset, modèle ONNX, évaluation par matchs, dégagement renforcé optionnel) ; entraînement dans `training/`. Désactivés par défaut.
+
+## 02/12/2026 — Robots nommés, Laboratoire IA, DAgger
+- **Robots** : bibliothèque IndexedDB de robots importés, chacun avec un nom (`robotimport-ui.js`, `robotLib:*`) ; les fichiers placés dans `robots/` sont détectés (`robots/index.json` généré par `node tools/robots-index.mjs` ou GitHub Actions ; listing de dossier en serveur local). Ids : `repo:<fichier>`, `lib:<id>`.
+- **Laboratoire IA** (`?airec=1`) : ① Qui joue (humain / IA de base / modèle par équipe), ② Enregistrer, ③ Évaluer (candidat A vs adversaire B, graines fixes), ④ Mes modèles (nom, ★ référence, import).
+- **DAgger** : choisir un modèle pour « Mon robot » ; l'IA pilote, reprise à la manette (stick/gâchette), retour après 1 s de neutre ou bouton Options. Sessions marquées `dagger`, poids ×3 à l'entraînement (`--dagger-weight`). Exercices de placement (mur, coin, dos au palet, loin, palet au mur).
+- **Entraînement** : `train_1v1.py` accepte `--init <modele.pt>` (fine-tuning) et `--label`. Chaque modèle garde son `.pt`. Ne jamais écraser un modèle.

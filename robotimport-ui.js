@@ -20,6 +20,22 @@ export const storeModel = m => run('readwrite', st => st.put(m, 'robotModel'));
 export const kvGet = k => run('readonly', st => st.get(k)).catch(() => null);
 export const kvPut = (k, v) => run('readwrite', st => st.put(v, k)).catch(() => null);
 export const clearStoredModel = () => run('readwrite', st => st.delete('robotModel'));
+// ---- bibliothèque : plusieurs robots nommés (robotLib:index + robotLib:<id>) ----
+const kvDel = k => run('readwrite', st => st.delete(k)).catch(() => null);
+export const listLib = async () => (await kvGet('robotLib:index')) || [];
+export const getLib = id => kvGet('robotLib:' + id);
+export async function saveLib(model, name, id = 'r' + Date.now().toString(36)) {
+  await kvPut('robotLib:' + id, model);
+  const l = await listLib(), i = l.findIndex(x => x.id === id), e = { id, name, created: i >= 0 ? l[i].created : new Date().toISOString() };
+  i >= 0 ? (l[i] = e) : l.push(e); await kvPut('robotLib:index', l); return id;
+}
+export async function renameLib(id, name) { const l = await listLib(), e = l.find(x => x.id === id); if (e) { e.name = name; await kvPut('robotLib:index', l); } }
+export async function deleteLib(id) { await kvPut('robotLib:index', (await listLib()).filter(x => x.id !== id)); await kvDel('robotLib:' + id); if (id === 'legacy') await clearStoredModel(); }
+export async function migrateLegacy() {   // l'ancien robot importé unique devient le premier robot de la bibliothèque
+  const l = await listLib(); if (l.length) return l;
+  const m = await loadStoredModel(); if (!m) return l;
+  await saveLib(m, m.name || 'Robot importé', 'legacy'); return listLib();
+}
 
 // ---- interface ----
 // Carte « Robot importé » : zone de dépôt, résumé du robot actif, puis éditeur (aperçu, réglages, pièces) après lecture d'un fichier.
@@ -45,15 +61,14 @@ export function mountImportUI(container, anchor, current, onChange = () => locat
   const badge = el('span', 'impBadge', 'Modèle paramétrique'); head.append(hText, badge);
 
   // --- robot actif ---
-  const active = el('div', 'impActive hidden'), aName = el('b', 'impName'), aChips = el('div', 'impChips'), aClear = el('button', 'tinted impBtn', 'Revenir au robot paramétrique'); aClear.type = 'button';
-  active.append(aName, aChips, aClear);
+  const active = el('div', 'impActive hidden');   // liste des robots enregistrés (nom modifiable)
   const chip = (t, kind) => el('span', 'impChip' + (kind ? ' ' + kind : ''), t);
   const chipsFor = m => [chip(`${mm(m.dims.width)} × ${mm(m.dims.length)} mm`), chip(`${m.wheels.length} roue${m.wheels.length > 1 ? 's' : ''}`), chip(`${m.hulls.length} enveloppes de collision`), chip(`${(m.mass * 1000).toFixed(0)} g`)];
 
   // --- zone de dépôt ---
   const drop = el('label', 'impDrop'), file = document.createElement('input'); file.type = 'file'; file.className = 'impFile';
   file.accept = '.step,.stp,.iges,.igs,.brep,.stl,.obj,.glb,.gltf,.ply';
-  const dText = el('span', 'impDropText'); dText.append(el('b', null, current ? 'Remplacer par un autre fichier' : 'Choisir un fichier'), el('small', null, 'ou le glisser-déposer ici'), el('em', null, FORMATS));
+  const dText = el('span', 'impDropText'); dText.append(el('b', null, 'Importer un robot'), el('small', null, 'ou le glisser-déposer ici'), el('em', null, FORMATS));
   const dIcon = el('span', 'impDropIcon'); dIcon.innerHTML = ICON_UP; drop.append(dIcon, dText, file);
   const status = el('p', 'impStatus'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
 
@@ -70,7 +85,8 @@ export function mountImportUI(container, anchor, current, onChange = () => locat
   const front = toggle('Inverser l’avant', 'La flèche orange de l’aperçu indique l’avant.'), up = toggle('Retourner haut / bas', 'À utiliser si le robot apparaît à l’envers.');
   const massRow = el('div', 'impRow'), massIn = document.createElement('input'); massIn.type = 'number'; massIn.min = 20; massIn.max = 2000; massIn.step = 1; massIn.value = 454; massIn.className = 'impNum'; massIn.setAttribute('aria-label', 'Masse en grammes');
   const massWrap = el('span', 'impNumWrap'); massWrap.append(massIn, el('span', null, 'g')); massRow.append(el('span', 'impRowLabel', 'Masse'), massWrap);
-  settingsBox.append(unitRow, front, up, massRow);
+  const nameRow = el('div', 'impRow'), nameIn = document.createElement('input'); nameIn.type = 'text'; nameIn.maxLength = 40; nameIn.className = 'impNum'; nameIn.style.width = '11em'; nameIn.setAttribute('aria-label', 'Nom du robot'); nameRow.append(el('span', 'impRowLabel', 'Nom du robot'), nameIn);
+  settingsBox.append(nameRow, unitRow, front, up, massRow);
 
   const partsBox = el('div', 'impGroup'), partsTitle = el('h4', null, 'Pièces'), partsHost = el('div', 'impParts'); partsBox.append(partsTitle, partsHost);
   const actions = el('div', 'impActions'), apply = el('button', 'primary impBtn', 'Utiliser ce robot'), cancel = el('button', 'tinted impBtn', 'Annuler'); apply.type = cancel.type = 'button'; actions.append(apply, cancel);
@@ -81,8 +97,20 @@ export function mountImportUI(container, anchor, current, onChange = () => locat
   // --- état ---
   let raw = null, parts = [], roles = [], model = null, scaleKey = '';
   const say = (t, kind = '') => { status.textContent = t; status.dataset.kind = kind; };
-  const showActive = m => { aName.textContent = m.name; aChips.replaceChildren(...chipsFor(m)); active.classList.remove('hidden'); badge.textContent = 'Robot actif'; badge.dataset.on = '1'; };
-  if (current) { showActive(current); aClear.onclick = async () => { await clearStoredModel(); onChange(false); }; } else say('Aucun robot importé : le modèle paramétrique est utilisé.');
+  const renderLib = async () => {
+    const lib = await migrateLegacy(); active.replaceChildren(); active.classList.toggle('hidden', !lib.length);
+    badge.textContent = lib.length ? `${lib.length} robot${lib.length > 1 ? 's' : ''} enregistré${lib.length > 1 ? 's' : ''}` : 'Modèle paramétrique'; badge.dataset.on = lib.length ? '1' : '';
+    for (const r of lib) {
+      const row = el('div', 'impPart'), nm = document.createElement('input'); nm.type = 'text'; nm.value = r.name; nm.maxLength = 40; nm.className = 'impNum'; nm.style.width = '9em'; nm.setAttribute('aria-label', 'Nom du robot');
+      nm.onchange = () => renameLib(r.id, nm.value.trim() || r.name);
+      const use = el('button', 'tinted impBtn', 'Utiliser (bleu 1)'), del = el('button', 'tinted impBtn', 'Supprimer'); use.type = del.type = 'button';
+      use.onclick = () => onChange('lib:' + r.id);
+      del.onclick = async () => { if (confirm(`Supprimer « ${r.name} » ?`)) { await deleteLib(r.id); onChange(false, 'lib:' + r.id); } };
+      row.append(nm, use, del); active.append(row);
+    }
+    if (!lib.length) say('Aucun robot importé : le modèle paramétrique est utilisé. Les fichiers placés dans le dossier robots/ du dépôt apparaissent automatiquement dans la liste des robots.');
+  };
+  renderLib();
 
   const draw = () => {
     const g = canvas.getContext?.('2d'); if (!g || !model) return;
@@ -121,7 +149,7 @@ export function mountImportUI(container, anchor, current, onChange = () => locat
   };
   const readFile = async f => {
     if (!f) return; say(`Lecture de ${f.name}…`, 'busy');
-    try { const r = await RI.readParts(f.name, await f.arrayBuffer(), deps); raw = { ...r, name: f.name.replace(/\.[^.]+$/, '') }; scaleKey = ''; unit = 'auto'; unitSeg.set('auto'); front.input.checked = up.input.checked = false;
+    try { const r = await RI.readParts(f.name, await f.arrayBuffer(), deps); raw = { ...r, name: f.name.replace(/\.[^.]+$/, '') }; nameIn.value = raw.name; scaleKey = ''; unit = 'auto'; unitSeg.set('auto'); front.input.checked = up.input.checked = false;
       editor.classList.remove('hidden'); recompute(true); say(`${f.name} : ${raw.parts.length} partie${raw.parts.length > 1 ? 's' : ''} lue${raw.parts.length > 1 ? 's' : ''}. Vérifie l’aperçu puis valide.`, 'ok'); }
     catch (err) { raw = null; model = null; editor.classList.add('hidden'); say(`Fichier illisible ou format non pris en charge (${err.message}).`, 'error'); }
   };
@@ -131,6 +159,6 @@ export function mountImportUI(container, anchor, current, onChange = () => locat
   drop.addEventListener('drop', e => readFile(e.dataTransfer?.files?.[0]));
   for (const c of [front.input, up.input, massIn]) c.onchange = () => raw && recompute(false);
   cancel.onclick = () => { raw = null; model = null; editor.classList.add('hidden'); say(current ? 'Import annulé : le robot actif est conservé.' : 'Import annulé.'); };
-  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); await storeModel({ ...model, mass: (+massIn.value || 454) / 1000 }); onChange(true); };
+  apply.onclick = async () => { if (!model) return; apply.disabled = true; say('Enregistrement…', 'busy'); const name = nameIn.value.trim() || raw.name, id = await saveLib({ ...model, name, mass: (+massIn.value || 454) / 1000 }, name); onChange(id ? 'lib:' + id : false); };
   if (globalThis.ResizeObserver) new ResizeObserver(() => model && draw()).observe(canvas);
 }
