@@ -282,3 +282,8 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - **Vérifié** (Chromium headless, imports Internet redirigés vers les copies npm) : menu, partie 1v1 avec deux modèles différents (dimensions et roues propres à chaque robot), mode Test IA, cache IndexedDB (7,0 s puis 2,7 s), robot importé + robot paramétrique dans la même partie, interface en PT-BR (262 textes comparés FR/PT : 10 identiques par nature), retour exact en FR, textes écrits dynamiquement par le jeu, console sans erreur. Tests Node : 5 (langue/robots), 47 existants, 15 d'import avec dépendances.
 - **Non vérifié** : appareil réel (Safari/iOS, Android), CDN réels (esm.sh, jsDelivr), hébergement GitHub Pages, parties jouées jusqu'au bout avec robots différents, qualité de l'IA avec Formula Hockey, relecture des traductions par un lecteur natif.
 
+
+
+## 02/12/2026 — Orientation Formula Hockey, outils IA
+- **Formula Hockey** : préréglage importé avec `flipFront` + `flipUp` (réglages « Inverser l'avant » et « Retourner haut / bas ») par défaut (`robots.js`, `CACHE_V = 2`). **Les sessions et modèles IA enregistrés avant ce changement ont été faits avec l'ancienne orientation : à réenregistrer / réentraîner.**
+- **Outils IA (`?airec=1`)** : dossier `ai/` (recorder 1v1, dataset, modèle ONNX, évaluation par matchs, dégagement renforcé optionnel) ; entraînement dans `training/`. Désactivés par défaut.
