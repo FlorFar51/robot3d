@@ -98,7 +98,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
       if (ev || !seat) return null;
       if (optBtn()) take.forceModel();
       const human = take.update(dt, hc);
-      if (human) { seat.observe(R.index, hc); setBadge('Je pilote', 'human'); return { cmd: hc, human: true }; }
+      if (human) { seat.observe(R.index, hc); setBadge('Je pilote', 'human'); return { cmd: hc, human: true, quiet: take.quiet > 0.25 }; }
       setBadge('L’IA pilote', 'ai'); return { cmd: seat.cmd(R.index, dt, getInputs), human: false };
     },
     reset() { for (const c of [seat, opp, ev?.A, ev?.B]) c?.reset(); take.reset(); },

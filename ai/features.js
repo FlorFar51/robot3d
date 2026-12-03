@@ -3,9 +3,11 @@
 // Convention de commande du jeu (inchangée) : f < 0 = crochets en avant ; t > 0 = tourner à droite ; f,t dans [-1, 1].
 export const BLOCK_COLS = ['x', 'z', 'fx', 'fz', 'vx', 'vz', 'w', 'f', 't', 'ctl']; // ctl : 0 = humain, 1 = IA de base
 export const BLOCKS_1V1 = ['self', 'opp'];
+export const BLOCKS_2V2 = ['self', 'ally', 'opp1', 'opp2'];   // self = robot humain enregistré ; ally = son équipier ; opp1/opp2 = adversaires (ordre de slot)
+export const EXTRA_2V2 = ['score_self', 'score_opp', 'time_left'];   // contexte tactique : score et chrono restant (0 en mort subite)
 export const PUCK_COLS = ['px', 'pz', 'pvx', 'pvz'];
 
-export const columns = (blocks) => ['t', 'seg', ...PUCK_COLS, ...blocks.flatMap((b) => BLOCK_COLS.map((c) => `${b}_${c}`))];
+export const columns = (blocks, extra = []) => ['t', 'seg', ...PUCK_COLS, ...blocks.flatMap((b) => BLOCK_COLS.map((c) => `${b}_${c}`)), ...extra];
 
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 export const blockToArray = (b) => BLOCK_COLS.map((c) => r4(b[c] ?? 0));
@@ -13,17 +15,17 @@ export const blockToArray = (b) => BLOCK_COLS.map((c) => r4(b[c] ?? 0));
 // frame = { puck:{x,z,vx,vz}, blocks:[{x,z,fx,fz,vx,vz,w,f,t,ctl}, ...] } -> ligne à plat
 export function frameToRow(t, seg, frame) {
   const p = frame.puck;
-  return [r4(t), seg, r4(p.x), r4(p.z), r4(p.vx), r4(p.vz), ...frame.blocks.flatMap(blockToArray)];
+  return [r4(t), seg, r4(p.x), r4(p.z), r4(p.vx), r4(p.vz), ...frame.blocks.flatMap(blockToArray), ...(frame.extra || []).map(r4)];
 }
 
-export function rowToFrame(row, nBlocks) {
+export function rowToFrame(row, nBlocks, nExtra = 0) {
   const n = BLOCK_COLS.length, blocks = [];
   for (let i = 0; i < nBlocks; i++) {
     const o = 6 + i * n, b = {};
     BLOCK_COLS.forEach((c, k) => { b[c] = row[o + k]; });
     blocks.push(b);
   }
-  return { t: row[0], seg: row[1], puck: { x: row[2], z: row[3], vx: row[4], vz: row[5] }, blocks };
+  return { t: row[0], seg: row[1], puck: { x: row[2], z: row[3], vx: row[4], vz: row[5] }, blocks, extra: row.slice(6 + nBlocks * n, 6 + nBlocks * n + nExtra) };
 }
 
 // Features « égocentriques » du robot self (entrée du futur contrôleur). Repère d'équipe : l'équipe 1 est tournée de 180°

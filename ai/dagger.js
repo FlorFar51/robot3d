@@ -4,6 +4,7 @@ export function createTakeover({ on = 0.35, off = 1.0, enter = 0.05, neutral = 0
   let human = false, hold = 0, quiet = 0, armed = true;
   return {
     get human() { return human; },
+    get quiet() { return quiet; },          // secondes de sticks au neutre depuis la dernière action (la main revient à l'IA à `off`)
     update(dt, hc) {
       const mag = Math.max(Math.abs(hc.f), Math.abs(hc.t));
       if (!armed && mag < neutral) armed = true;             // après un retour forcé : les sticks doivent repasser au neutre avant de reprendre

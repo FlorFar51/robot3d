@@ -5,23 +5,42 @@ import { parseJSONL } from './recorder.js';
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
-export function buildDataset(texts, names = [], { daggerWeight = 3 } = {}) {
+// Sessions DAgger : la fin d'une correction contient ~1 s de sticks au neutre (le temps que la main revienne à l'IA). Ces lignes ne sont PAS des démonstrations
+// (« ne rien faire ») et apprendraient au modèle à rester immobile : on ne garde que les lignes à moins de `pad` lignes d'une commande active.
+export const NEUTRAL = 0.15, PAD = 8;   // 8 lignes = 0,27 s à 30 Hz
+
+function trimNeutral(items, pad) {
+  const keep = new Array(items.length).fill(false);
+  for (let a = 0; a < items.length;) {
+    let b = a; while (b + 1 < items.length && items[b + 1].run === items[a].run) b++;
+    const n = b - a + 1, d = new Array(n).fill(Infinity);
+    for (let i = 0; i < n; i++) d[i] = items[a + i].act ? 0 : (i ? d[i - 1] + 1 : Infinity);
+    for (let i = n - 2; i >= 0; i--) d[i] = Math.min(d[i], d[i + 1] + 1);
+    for (let i = 0; i < n; i++) keep[a + i] = d[i] <= pad;
+    a = b + 1;
+  }
+  return items.filter((_, i) => keep[i]);
+}
+
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true } = {}) {
   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
   texts.forEach((txt, k) => {
     const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
     if (header.mode !== '1v1' || header.schema !== 1) return d.skipped.push({ name, reason: 'mode/schema' });
     if (!d.arena) { d.arena = { width: a.width, length: a.length, unit: a.unit || 1 }; d.hz = header.hz; }
     if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
-    let prev = null, n = 0; const wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
-    for (const row of rows) {
+    let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
+    rows.forEach((row, idx) => {
       const f = rowToFrame(row, 2), [me, op] = f.blocks;
       const p = prev && prev.seg === f.seg ? prev : { f: 0, t: 0 };
       prev = { seg: f.seg, f: me.f, t: me.t };
-      if (me.ctl !== 0) continue;                       // uniquement les démonstrations humaines
-      d.X.push(egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5));
-      d.Y.push([me.f, me.t]); d.w.push(wt); d.sid.push(d.sessions.length); n++;
-    }
-    d.sessions.push({ name, rows: n, team: header.team, dagger: !!header.dagger });
+      if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
+      if (last !== idx - 1) run++; last = idx;
+      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t] });
+    });
+    const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
+    for (const i of kept) { d.X.push(i.x); d.Y.push(i.y); d.w.push(wt); d.sid.push(d.sessions.length); }
+    d.sessions.push({ name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
   });
   return d;
 }

@@ -64,9 +64,9 @@ const sess = (rows, dagger) => {   // rows : [[f, t, ctl]]
   return r.toJSONL();
 };
 
-test('dataset DAgger : seules les reprises humaines sont gardées, poids ×3, la commande précédente vient du modèle', () => {
+test('dataset DAgger : seules les reprises humaines sont gardées, poids ×2, la commande précédente vient du modèle', () => {
   const d = buildDataset([sess([[-0.5, 0, 2], [-0.6, 0.1, 2], [-1, 0.5, 0], [-0.9, 0.4, 0], [-0.4, 0, 2]], true), sess([[-1, 0, 0], [-1, 0, 0]], false)]);
-  assert.equal(d.X.length, 4); assert.deepEqual(d.w, [3, 3, 1, 1]); assert.deepEqual(d.Y[0], [-1, 0.5]);
+  assert.equal(d.X.length, 4); assert.deepEqual(d.w, [2, 2, 1, 1]); assert.deepEqual(d.Y[0], [-1, 0.5]);
   const i = d.feature_names.indexOf('prev_f'), j = d.feature_names.indexOf('prev_t');
   assert.deepEqual([d.X[0][i], d.X[0][j]], [-0.6, 0.1]);          // l'état de la reprise hérite de la dernière commande du modèle
   assert.deepEqual(d.sessions.map((s) => s.dagger), [true, false]);
@@ -78,4 +78,20 @@ test('contrôleur : observe() aligne la commande précédente sur la commande hu
   const inp = () => ({ self: blk(), opp: blk({ z: -2 }), puck: { x: 0, z: -1, vx: 0, vz: 0 }, team: 0, arena });
   c.observe('r', { f: -0.7, t: 0.2 }); c.cmd('r', 1 / 30, inp); await new Promise((r) => setImmediate(r));
   assert.deepEqual(seen, [-0.7]);
+});
+
+test('dataset DAgger : le retour de main (sticks au neutre) n’est pas une démonstration ; démonstrations simples intactes ; ctl 3 exclu', () => {
+  const act = Array.from({ length: 20 }, () => [-0.8, 0.5, 0]), tail = Array.from({ length: 30 }, () => [0, 0, 0]), back = Array.from({ length: 10 }, () => [0, 0, 3]);
+  const d = buildDataset([sess([...act, ...tail, ...back], true)]);
+  assert.equal(d.X.length, 20 + 8);                                    // 20 actives + 8 lignes de marge (0,27 s), pas les 22 autres
+  assert.ok(d.sessions[0].trimmed === 22 && d.sessions[0].neutralBefore > 0.5 && d.sessions[0].neutralAfter < 0.35);
+  assert.equal(buildDataset([sess([...act, ...tail], true)], [], { trim: false }).X.length, 50);   // --keep-neutral
+  assert.equal(buildDataset([sess([...act, ...tail], false)]).X.length, 50);                       // démonstration normale : on garde tout
+  const mid = [...act, ...Array.from({ length: 5 }, () => [0, 0, 0]), ...act];                       // courte pause (< 2×marge) au milieu : conservée
+  assert.equal(buildDataset([sess(mid, true)]).X.length, 45);
+});
+
+test('reprise : le temps de neutre est exposé pour étiqueter la fin de correction', () => {
+  const t = createTakeover(); run(t, 0.2, { f: -1, t: 0 }); run(t, 0.5, { f: 0, t: 0 });
+  assert.ok(t.quiet > 0.45 && t.quiet < 0.55 && t.human === true);
 });

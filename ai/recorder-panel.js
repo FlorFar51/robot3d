@@ -1,6 +1,7 @@
 // Laboratoire IA : conteneur du panneau (bandeau « qui pilote quoi » + 4 sections) et enregistreur de sessions (section ②).
 // Actif seulement si ?airec=1 (mémorisé), en hockey 1v1.
 import { createRecorder } from './recorder.js';
+import { BLOCKS_1V1 } from './features.js';
 import { createStore, idbBackend, download } from './store.js';
 
 const KEY = 'robotPushLabAiRec';
@@ -19,8 +20,8 @@ const CSS = `#aiRec{position:fixed;left:12px;bottom:12px;z-index:30;width:340px;
 #aiRec select{max-width:100%}#aiRec ul{list-style:none;margin:4px 0 0;padding:0;max-height:140px;overflow:auto}#aiRec li{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:2px 0}
 #aiRec output{font-variant-numeric:tabular-nums}#aiRec.min .aiBody,#aiRec.min .aiSum{display:none}`;
 
-export function mount({ settings, arena, getFrame, getMeta = () => ({}), hz = 30 }) {
-  const rec = createRecorder({ hz }), store = createStore(idbBackend());
+export function mount({ settings, arena, getFrame, getMeta = () => ({}), hz = 30, blocks = BLOCKS_1V1, extra = [] }) {
+  const rec = createRecorder({ hz, blocks, extra }), store = createStore(idbBackend());
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'aiRec';
   el.innerHTML = `<div class="aiHd"><b>Laboratoire IA</b><span class="aiBadge" data-badge>Moi</span><button data-a="min" title="Réduire / agrandir">–</button></div>
@@ -37,7 +38,7 @@ export function mount({ settings, arena, getFrame, getMeta = () => ({}), hz = 30
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const refreshCounters = () => { $('[data-o=t]').textContent = fmt(rec.duration); $('[data-o=n]').textContent = `${rec.samples} éch.`; };
   const plain = Object.fromEntries(Object.entries(settings).filter(([, v]) => ['number', 'boolean', 'string'].includes(typeof v)));
-  const refresh = () => { $('[data-hint]').textContent = getMeta().dagger ? 'Mode correction : l’IA pilote ; seules les reprises de contrôle à la manette servent à entraîner. Enregistre pendant que tu joues.' : 'Enregistre ce que tu fais avec la manette (démonstrations).'; };
+  const refresh = () => { $('[data-hint]').textContent = blocks.length === 4 ? 'Mode 2v2 (Phase 4) : joue normalement ; les 4 robots, le palet, le score et le chrono sont enregistrés. Avec 2 manettes, les deux robots humains servent de démonstration tactique.' : getMeta().dagger ? 'Mode correction : l’IA pilote ; seules les reprises de contrôle à la manette servent à entraîner. Enregistre pendant que tu joues.' : 'Enregistre ce que tu fais avec la manette (démonstrations).'; };
 
   async function save() { const jsonl = rec.toJSONL(), h = JSON.parse(jsonl.slice(0, jsonl.indexOf('\n'))); await store.put({ id, header: h, jsonl }); }
   async function renderList() {
@@ -46,7 +47,7 @@ export function mount({ settings, arena, getFrame, getMeta = () => ({}), hz = 30
   }
   function start() {
     const f = getFrame();
-    if (!f || ![0, 2].includes(f.blocks[0].ctl)) { msg('Aucun robot humain à enregistrer.'); return; }
+    if (!f || ![0, 2, 3].includes(f.blocks[0].ctl)) { msg('Aucun robot humain à enregistrer.'); return; }
     id = `s_${Date.now().toString(36)}`;
     rec.start({ team: f.team, arena: { width: arena.width, length: arena.length, unit: arena.unit || 1 }, settings: plain, created: new Date().toISOString(), ...getMeta() });
     btn.textContent = '■ Arrêter'; btn.classList.add('on'); msg('Enregistrement… (arrêt auto en fin de match)');
