@@ -1,0 +1,79 @@
+{
+ "schema": 1,
+ "kind": "ctrl1v1",
+ "name": "ctrl1v1_20261201-185441",
+ "created": "2026-12-01T18:54:43",
+ "feature_names": [
+  "puck_a",
+  "puck_l",
+  "puck_d",
+  "puck_sin",
+  "puck_cos",
+  "puck_va",
+  "puck_vl",
+  "self_va",
+  "self_vl",
+  "self_w",
+  "opp_a",
+  "opp_l",
+  "opp_va",
+  "opp_vl",
+  "goalAtk_a",
+  "goalAtk_l",
+  "goalOwn_a",
+  "goalOwn_l",
+  "wall_xp",
+  "wall_xm",
+  "wall_zp",
+  "wall_zm",
+  "prev_f",
+  "prev_t"
+ ],
+ "feature_dim": 24,
+ "outputs": [
+  "f",
+  "t"
+ ],
+ "hz": 30,
+ "arena": {
+  "width": 1.65,
+  "length": 3.3,
+  "unit": 0.1
+ },
+ "hyper": {
+  "hidden": 64,
+  "layers": 3,
+  "epochs": 80,
+  "lr": 0.002,
+  "batch": 512,
+  "loss": "mse",
+  "seed": 0,
+  "no_mirror": false
+ },
+ "dataset": {
+  "sha256": "f82c0ad7c58cc453f58459a7352572755e11e1d50209b39fc2ef49d5aaacf6ae",
+  "n_train": 4006,
+  "n_val": 1630,
+  "sessions": [
+   {
+    "name": "rpl-1v1-2026-12-01-17-42-20.jsonl",
+    "rows": 2003,
+    "team": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-17-44-24.jsonl",
+    "rows": 1630,
+    "team": 0
+   }
+  ]
+ },
+ "metrics": {
+  "val_mse_f": 0.038227617740631104,
+  "val_mse_t": 0.021888306364417076,
+  "baseline_mse_f": 0.38138750195503235,
+  "baseline_mse_t": 0.2422749102115631,
+  "r2_f": 0.8997057676315308,
+  "r2_t": 0.9068292379379272,
+  "sign_agree_f": 0.9288343558282208
+ }
+}
