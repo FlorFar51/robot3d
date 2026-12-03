@@ -3,12 +3,16 @@
     "file": "Flora.step",
     "name": "Flora",
     "size": 2679344,
-    "mtime": 1796304690445
+    "mtime": 1796304690445,
+    "flipFront": 1,
+    "flipUp": 1
   },
   {
     "file": "Formula_Hockey.step",
     "name": "Formula Hockey",
     "size": 1512105,
-    "mtime": 1796304690449
+    "mtime": 1796304690449,
+    "flipFront": 1,
+    "flipUp": 1
   }
 ]
