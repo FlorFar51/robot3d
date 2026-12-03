@@ -293,3 +293,8 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - **Laboratoire IA** (`?airec=1`) : ① Qui joue (humain / IA de base / modèle par équipe), ② Enregistrer, ③ Évaluer (candidat A vs adversaire B, graines fixes), ④ Mes modèles (nom, ★ référence, import).
 - **DAgger** : choisir un modèle pour « Mon robot » ; l'IA pilote, reprise à la manette (stick/gâchette), retour après 1 s de neutre ou bouton Options. Sessions marquées `dagger`, poids ×3 à l'entraînement (`--dagger-weight`). Exercices de placement (mur, coin, dos au palet, loin, palet au mur).
 - **Entraînement** : `train_1v1.py` accepte `--init <modele.pt>` (fine-tuning) et `--label`. Chaque modèle garde son `.pt`. Ne jamais écraser un modèle.
+
+## 02/12/2026 — Phases 4-5 : 2v2
+- **Phase 4 (recorder 2v2)** : en 2v2 (`?airec=1`), seul l'enregistrement est disponible (② ). Session `mode:'2v2'` : 4 blocs `self, ally, opp1, opp2` + `score_self, score_opp, time_left`. Les pipelines 1v1 et 2v2 s'ignorent mutuellement.
+- **Phase 5 (modèle tactique)** : `node training/export_tactics.mjs <dossier>` puis `python training/train_2v2.py tactics.json`. Rôles (attaque/défense/soutien) et position visée déduits a posteriori d'une fenêtre de 1 s (heuristiques, seuils dans `ai/dataset2v2.js`). Sorties ONNX : `role` (3 logits), `target` (x, z). Non entraîné sur données réelles à ce jour.
+- **Phase 6 (combinaison)** : à faire après un 1v1 stable et des sessions 2v2 réelles.
