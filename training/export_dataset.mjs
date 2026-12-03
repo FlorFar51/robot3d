@@ -4,12 +4,14 @@ import path from 'node:path';
 import { buildDataset } from '../ai/dataset.js';
 
 const args = process.argv.slice(2), oi = args.indexOf('-o'), out = oi >= 0 ? args.splice(oi, 2)[1] : 'dataset.json';
-const wi = args.indexOf('--dagger-weight'), daggerWeight = wi >= 0 ? +args.splice(wi, 2)[1] : 3;
+const wi = args.indexOf('--dagger-weight'), daggerWeight = wi >= 0 ? +args.splice(wi, 2)[1] : 2;
+const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.splice(ki, 1);   // --keep-neutral : désactive le nettoyage des corrections DAgger
 const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
 if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
-const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight });
+const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim });
 if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
 fs.writeFileSync(out, JSON.stringify(d));
 console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);
-d.sessions.forEach((s) => console.log(`  ${s.name}: ${s.rows}${s.dagger ? `  (corrections DAgger, poids ×${daggerWeight})` : ''}`));
+const pc = (v) => Math.round(v * 100) + ' %';
+d.sessions.forEach((s) => console.log(`  ${s.name}: ${s.rows}${s.dagger ? `  (correction DAgger, poids ×${daggerWeight} ; lignes sans commande : ${pc(s.neutralBefore)} -> ${pc(s.neutralAfter)}, ${s.trimmed} retirées)` : `  (démonstration ; lignes sans commande : ${pc(s.neutralBefore)})`}`));
 d.skipped.forEach((s) => console.warn(`  IGNORÉE ${s.name}: ${s.reason}`));
