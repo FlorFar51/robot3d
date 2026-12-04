@@ -1,0 +1,72 @@
+// Section ③ « Évaluer » : N matchs automatisés, candidat (A) contre adversaire (B), côtés alternés, mêmes graines pour tous les candidats.
+// A et B = IA de base ou n'importe quel modèle (nouveau modèle contre modèle de référence, contrôle IA de base contre IA de base...).
+import { runEvaluation, formatSummary, formatRanking } from './evaluate.js';
+import { idbBackend, download } from './store.js';
+
+const yieldUI = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });   // non bridé en onglet masqué
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
+  const db = idbBackend('robotPushLab-evals'), el = document.createElement('div');
+  el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
+    <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
+    <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
+    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div><div data-p></div>
+    <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
+  parent.appendChild(el);
+  const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
+  let busy = false, stop = false;
+
+  model.subscribe((ms) => {
+    const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(model.label(m.id))}</option>`).join('');
+    selA.innerHTML = selB.innerHTML = opts;
+    selA.value = ms.some((m) => m.id === a) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
+    selB.value = ms.some((m) => m.id === b) ? b : '';
+  });
+  async function renderHist() {
+    const l = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
+    hist.innerHTML = l.map((m) => `<li><span>${m.created.slice(5, 16).replace('T', ' ')} · ${esc(m.label)} · ${m.W}-${m.D}-${m.L} · ${Math.round(m.score * 100)} % (N=${m.n})</span><span><button data-x="${m.id}">Exporter</button> <button data-d="${m.id}">✕</button></span></li>`).join('') || '<li>Aucune évaluation</li>';
+  }
+  async function ranking() {   // chaque modèle (≠ B) contre B, mêmes N / niveau / graine : le critère de choix est le résultat en match, pas l'erreur de validation
+    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, cands = model.models.filter((m) => m.id !== b && m.inc !== false), rows = [];
+    if (!cands.length) { pr.textContent = 'Aucun modèle coché à classer (cases en ④).'; return; }
+    busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
+    try {
+      for (const [i, m] of cands.entries()) {
+        if (stop) break; await model.prepareEval(m.id, b);
+        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(m.id)} · match ${k}/${t}`; } });
+        if (!rep.n || stop) break;
+        const la = model.label(m.id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
+        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id: m.id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
+        await db.put({ id: `e_${Date.now().toString(36)}${i}`, created: rep.created, label: rep.label, W: rep.summary.W, D: rep.summary.D, L: rep.summary.L, score: rep.summary.score, n: rep.summary.n }, rep);
+      }
+      if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n); out.hidden = false; }
+      pr.textContent = stop ? 'Annulé (classement partiel).' : 'Terminé.'; renderHist();
+    } catch (e) { pr.textContent = 'Classement impossible : ' + e.message; }
+    model.endEval(); busy = false; go.textContent = '▶ Lancer';
+  }
+  async function start() {
+    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, a = selA.value, b = selB.value;
+    busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
+    try {
+      await model.prepareEval(a, b);
+      const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (i, t) => { pr.textContent = `Match ${i}/${t}…`; } });
+      if (!rep.n) { pr.textContent = 'Aucun match terminé.'; return; }
+      const la = model.label(a), lb = model.label(b), label = `${la} vs ${lb}` + (a === b && !a ? '' : '') + ` · niv.${lvl} · ${model.recovery ? 'dég.renforcé' : 'dég.classique'}`, s = rep.summary;
+      Object.assign(rep, { label, A: { id: a, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
+      out.textContent = label + '\n' + formatSummary(s, [la, lb]); out.hidden = false; pr.textContent = stop ? 'Annulé (résultats partiels).' : 'Terminé.';
+      await db.put({ id: `e_${Date.now().toString(36)}`, created: rep.created, label, W: s.W, D: s.D, L: s.L, score: s.score, n: s.n }, rep);
+      renderHist();
+    } catch (e) { pr.textContent = 'Évaluation impossible : ' + e.message; }
+    model.endEval(); busy = false; go.textContent = '▶ Lancer';
+  }
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return; b.blur();
+    if (b === go) busy ? (stop = true) : start();
+    else if (b.dataset.rank !== undefined) { if (!busy) ranking(); }
+    else if (b.dataset.h !== undefined) { hist.hidden = !hist.hidden; if (!hist.hidden) renderHist(); }
+    else if (b.dataset.x) { const r = await db.get(b.dataset.x); if (r) download(`rpl-eval-${r.meta.created.slice(0, 19).replace(/[:T]/g, '-')}.json`, JSON.stringify(r.data, null, 1)); }
+    else if (b.dataset.d && confirm('Supprimer cette évaluation ?')) { await db.remove(b.dataset.d); renderHist(); }
+  });
+  for (const i of el.querySelectorAll('input,select')) i.addEventListener('change', () => i.blur());
+}
