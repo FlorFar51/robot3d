@@ -22,7 +22,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     <label><input data-rv type="checkbox"> Dégagement renforcé (tous les robots IA)</label>
     <div class="row"><select data-scn>${Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button data-place>Placer l’exercice</button></div>
     <div class="hint">Exercice : replace ton robot dans une situation difficile (pendant la partie) pour t’entraîner ou corriger l’IA.</div><div data-st></div>`;
-  listParent.innerHTML = '<div class="hint">★ = modèle de référence. Le nom affiché est modifiable ; le fichier d’origine n’est jamais touché.</div><div data-list></div><div class="row"><button data-imp>Importer un modèle (.onnx + .json)</button></div><input data-f type="file" accept=".onnx,.json" multiple hidden>';
+  listParent.innerHTML = '<div class="hint">☑ = inclus au classement (③). ★ = modèle de référence. Le nom affiché est modifiable ; le fichier d’origine n’est jamais touché.</div><div data-list></div><div class="row"><button data-imp>Importer un modèle (.onnx + .json)</button></div><input data-f type="file" accept=".onnx,.json" multiple hidden>';
   const q = (s) => parent.querySelector(s), lq = (s) => listParent.querySelector(s), selS = q('[data-seat]'), selO = q('[data-opp]'), rv = q('[data-rv]'), say = (t) => { q('[data-st]').textContent = t; };
   rv.checked = ls.get(K.rv) !== '0';
 
@@ -43,7 +43,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     selO.innerHTML = '<option value="">IA de base</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))}</option>`).join('');
     if (seatId && !byId(seatId)) seatId = ''; if (oppId && !byId(oppId)) oppId = '';
     selS.value = seatId; selO.value = oppId;
-    lq('[data-list]').innerHTML = models.map((m) => `<div class="row" data-m="${esc(m.id)}"><button data-ref title="Marquer comme référence">${m.ref ? '★' : '☆'}</button><input type="text" data-alias maxlength="40" value="${esc(m.alias || '')}" placeholder="${esc(m.id)}" style="flex:1;min-width:8em"><button data-del title="Retirer ce modèle du navigateur">✕</button>
+    lq('[data-list]').innerHTML = models.map((m) => `<div class="row" data-m="${esc(m.id)}"><input type="checkbox" data-inc title="Inclure dans « Classer les modèles cochés »"${m.inc === false ? '' : ' checked'}><button data-ref title="Marquer comme référence">${m.ref ? '★' : '☆'}</button><input type="text" data-alias maxlength="40" value="${esc(m.alias || '')}" placeholder="${esc(m.id)}" style="flex:1;min-width:8em"><button data-del title="Retirer ce modèle du navigateur">✕</button>
       <div class="hint" style="width:100%">${esc(m.id)}${m.summary ? ` · R² avancer ${m.summary.r2f?.toFixed(2)} · tourner ${m.summary.r2t?.toFixed(2)} · ${m.summary.sessions ?? '?'} session(s)${m.summary.dagger ? ` dont ${m.summary.dagger} de correction` : ''}` : ''}</div></div>`).join('') || '<div class="hint">Aucun modèle importé.</div>';
     subs.forEach((f) => f(models)); summary();
   }
@@ -70,7 +70,8 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     else if (b.hasAttribute('data-del') && m && confirm(`Retirer « ${nm(m)} » du navigateur ? (le fichier exporté n’est pas touché)`)) { await db.remove(id); policies.delete(id); await refreshLists(); if (!byId(seatId)) choose('seat', ''); if (!byId(oppId)) choose('opp', ''); }
   });
   listParent.addEventListener('change', async (e) => {
-    if (e.target.matches('[data-alias]')) { const id = e.target.closest('[data-m]').dataset.m, m = byId(id), r = await db.get(id); await db.put({ ...m, alias: e.target.value.trim() }, r.data); await refreshLists(); }
+    if (e.target.matches('[data-inc]')) { const id = e.target.closest('[data-m]').dataset.m, m = byId(id), r = await db.get(id); await db.put({ ...m, inc: e.target.checked }, r.data); await refreshLists(); }
+    else if (e.target.matches('[data-alias]')) { const id = e.target.closest('[data-m]').dataset.m, m = byId(id), r = await db.get(id); await db.put({ ...m, alias: e.target.value.trim() }, r.data); await refreshLists(); }
     else if (e.target.matches('[data-f]')) {
       const fs = [...e.target.files], o = fs.find((f) => f.name.endsWith('.onnx')), j = fs.find((f) => f.name.endsWith('.json')); e.target.value = '';
       if (!o || !j) { say('Sélectionne le .onnx ET le .json du même modèle.'); return; }

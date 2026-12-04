@@ -11,7 +11,7 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
   el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
     <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
     <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
-    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle joue N matchs contre l’adversaire B">Classer tous les modèles</button><button data-h>Historique</button></div><div data-p></div>
+    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div><div data-p></div>
     <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
   parent.appendChild(el);
   const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
@@ -28,8 +28,8 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
     hist.innerHTML = l.map((m) => `<li><span>${m.created.slice(5, 16).replace('T', ' ')} · ${esc(m.label)} · ${m.W}-${m.D}-${m.L} · ${Math.round(m.score * 100)} % (N=${m.n})</span><span><button data-x="${m.id}">Exporter</button> <button data-d="${m.id}">✕</button></span></li>`).join('') || '<li>Aucune évaluation</li>';
   }
   async function ranking() {   // chaque modèle (≠ B) contre B, mêmes N / niveau / graine : le critère de choix est le résultat en match, pas l'erreur de validation
-    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, cands = model.models.filter((m) => m.id !== b), rows = [];
-    if (!cands.length) { pr.textContent = 'Aucun modèle à classer.'; return; }
+    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, cands = model.models.filter((m) => m.id !== b && m.inc !== false), rows = [];
+    if (!cands.length) { pr.textContent = 'Aucun modèle coché à classer (cases en ④).'; return; }
     busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
     try {
       for (const [i, m] of cands.entries()) {
