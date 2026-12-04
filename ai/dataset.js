@@ -22,11 +22,12 @@ function trimNeutral(items, pad) {
   return items.filter((_, i) => keep[i]);
 }
 
-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true } = {}) {
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false } = {}) {
   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
   texts.forEach((txt, k) => {
     const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
     if (header.mode !== '1v1' || header.schema !== 1) return d.skipped.push({ name, reason: 'mode/schema' });
+    if (skipDagger && header.dagger) return d.skipped.push({ name, reason: 'corrections DAgger exclues (--no-dagger)' });
     if (!d.arena) { d.arena = { width: a.width, length: a.length, unit: a.unit || 1 }; d.hz = header.hz; }
     if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
     let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)

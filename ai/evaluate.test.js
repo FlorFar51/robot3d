@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTracker, derive, emptySums } from './metrics.js';
-import { runEvaluation, summarize, wilson, formatSummary, warnings } from './evaluate.js';
+import { runEvaluation, summarize, wilson, formatSummary, warnings, formatRanking } from './evaluate.js';
 
 const dt = 1 / 60, L = 10;
 const robot = (team, o = {}) => ({ team, x: 0, z: team === 0 ? 3 : -3, fx: 0, fz: team === 0 ? -1 : 1, vx: 0, vz: 0, f: 0, t: 0, stuck: false, ...o });
@@ -96,4 +96,10 @@ test('nouvelles métriques : durée et taux de dégagement des blocages, possess
   const t3 = createTracker({ dt, arenaL: L });
   for (let i = 0; i < 60; i++) t3.update(st({ robots: [robot(0, { t: i % 2 ? 1 : -1, f: -1 }), robot(1)] }));
   const g = derive(t3.result()[0]); assert.ok(g.flipsPerMin > 1000 && g.jerk > 1);                // cap qui oscille à chaque pas = très instable
+});
+
+test('classement : trié par score, égalités possibles signalées par les intervalles', () => {
+  const mk = (W, D, L, gf, ga) => { const n = W + D + L, score = (W + 0.5 * D) / n; return { W, D, L, gf, ga, n, score, ci: wilson(score, n), focus: { idleFrac: 0.2, progPerMin: 1.5 } }; };
+  const txt = formatRanking([{ label: 'B', s: mk(14, 0, 16, 40, 44) }, { label: 'A', s: mk(18, 0, 12, 50, 41) }, { label: 'C', s: mk(2, 0, 28, 10, 90) }], 30).split('\n');
+  assert.match(txt[1], /^ 1\. A/); assert.match(txt[2], /^ 2\. B.*≈ 1er \?/); assert.match(txt[3], /^ 3\. C/); assert.ok(!/≈ 1er/.test(txt[3]));
 });

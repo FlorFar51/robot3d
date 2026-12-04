@@ -95,3 +95,8 @@ test('reprise : le temps de neutre est exposé pour étiqueter la fin de correct
   const t = createTakeover(); run(t, 0.2, { f: -1, t: 0 }); run(t, 0.5, { f: 0, t: 0 });
   assert.ok(t.quiet > 0.45 && t.quiet < 0.55 && t.human === true);
 });
+
+test('--no-dagger : mêmes sessions sans les corrections', () => {
+  const d = buildDataset([sess([[-1, 0, 0], [-1, 0, 0]], false), sess([[-0.5, 0.2, 0], [-0.5, 0.2, 0]], true)], [], { skipDagger: true });
+  assert.equal(d.X.length, 2); assert.match(d.skipped[0].reason, /DAgger exclues/);
+});

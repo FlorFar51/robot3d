@@ -82,3 +82,10 @@ export function formatSummary(s, labels = ['Candidat', 'Adversaire']) {
   return [head, ...warnings(s).map((x) => '⚠ ' + x), ...side, `${''.padEnd(W)}${labels[0].slice(0, 12).padEnd(13)}${labels[1].slice(0, 12)}`,
     ...ROWS.map(([l, k, d]) => `${l.padEnd(W)}${cell(s.focus[k], d).padEnd(13)}${cell(s.other[k], d)}`)].join('\n');
 }
+
+// Classement de plusieurs candidats contre le même adversaire, mêmes conditions (même graine, même N). rows = [{ label, s: summary }]
+export function formatRanking(rows, n) {
+  const gd = (r) => r.s.gf - r.s.ga, sorted = [...rows].sort((a, b) => b.s.score - a.s.score || gd(b) - gd(a)), top = sorted[0];
+  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}`);
+  return [`Classement (N = ${n} matchs par candidat, mêmes graines)`, ...lines, '≈ 1er ? : intervalle compatible avec le premier, l’écart n’est pas démontré.'].join('\n');
+}
