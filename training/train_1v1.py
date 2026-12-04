@@ -99,7 +99,7 @@ def train(args):
                'r2_f': float(1 - mse[0] / var[0]), 'r2_t': float(1 - mse[1] / var[1]), 'sign_agree_f': float((np.sign(pv[:, 0]) == np.sign(Yv[:, 0])).mean())}
     print(json.dumps(metrics, indent=1))
 
-    name = time.strftime('ctrl1v1_%Y%m%d-%H%M%S'); out = Path(args.out); out.mkdir(exist_ok=True)
+    name = time.strftime('ctrl1v1_%Y%m%d-%H%M%S') + args.suffix; out = Path(args.out); out.mkdir(exist_ok=True)
     onnx_p, json_p, pt_p = out / f'{name}.onnx', out / f'{name}.json', out / f'{name}.pt'
     if onnx_p.exists() or json_p.exists() or pt_p.exists(): sys.exit('Fichier existant : refus d’écraser un modèle.')
     torch.save({'state': m.state_dict(), 'mean': torch.tensor(mean), 'std': torch.tensor(std), 'hidden': args.hidden, 'layers': args.layers}, pt_p)   # pour le fine-tuning (--init)
@@ -129,9 +129,14 @@ if __name__ == '__main__':
     a.add_argument('--batch', type=int, default=512); a.add_argument('--patience', type=int, default=15)
     a.add_argument('--loss', choices=['mse', 'huber'], default='mse'); a.add_argument('--seed', type=int, default=0)
     a.add_argument('--no-mirror', action='store_true'); a.add_argument('--dry-run', action='store_true')
+    a.add_argument('--seeds', type=int, default=1, help='entraîne N modèles (graines seed, seed+1, ...) : mesure la variabilité d’un entraînement à l’autre')
     a.add_argument('--init', help='modèle .pt parent à affiner (fine-tuning : utiliser un lr plus faible, ex. 5e-4)'); a.add_argument('--label', default='', help='nom lisible affiché dans le jeu')
     args = a.parse_args()
     if args.dry_run:
         d, Xt, Yt, Wt, Xv, Yv, _ = prepare(args)
         print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f} | poids >1 : {int((Wt > 1).sum())}')
-    else: train(args)
+    elif args.seeds > 1:
+        import copy
+        for sd in range(args.seed, args.seed + args.seeds):
+            b = copy.copy(args); b.seed = sd; b.suffix = f'-s{sd}'; b.label = f'{args.label} s{sd}'.strip(); print(f'===== graine {sd} ====='); train(b)
+    else: args.suffix = ''; train(args)

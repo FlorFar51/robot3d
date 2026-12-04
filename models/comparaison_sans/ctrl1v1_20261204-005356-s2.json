@@ -1,0 +1,225 @@
+{
+ "schema": 1,
+ "kind": "ctrl1v1",
+ "name": "ctrl1v1_20261204-005356-s2",
+ "created": "2026-12-04T00:53:56",
+ "feature_names": [
+  "puck_a",
+  "puck_l",
+  "puck_d",
+  "puck_sin",
+  "puck_cos",
+  "puck_va",
+  "puck_vl",
+  "self_va",
+  "self_vl",
+  "self_w",
+  "opp_a",
+  "opp_l",
+  "opp_va",
+  "opp_vl",
+  "goalAtk_a",
+  "goalAtk_l",
+  "goalOwn_a",
+  "goalOwn_l",
+  "wall_xp",
+  "wall_xm",
+  "wall_zp",
+  "wall_zm",
+  "prev_f",
+  "prev_t"
+ ],
+ "feature_dim": 24,
+ "outputs": [
+  "f",
+  "t"
+ ],
+ "hz": 30,
+ "arena": {
+  "width": 1.65,
+  "length": 3.3,
+  "unit": 0.1
+ },
+ "label": "sans DAgger s2",
+ "parent": null,
+ "hyper": {
+  "hidden": 64,
+  "layers": 3,
+  "epochs": 80,
+  "lr": 0.002,
+  "batch": 512,
+  "loss": "mse",
+  "seed": 2,
+  "no_mirror": false
+ },
+ "dataset": {
+  "sha256": "3f0222ac3f151aab0e92ef9aa87d23d69e9ae7219ab45a9496530f1d78b151ea",
+  "n_train": 80500,
+  "n_val": 6070,
+  "sessions": [
+   {
+    "name": "rpl-1v1-2026-12-01-17-42-20.jsonl",
+    "rows": 2003,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-17-44-24.jsonl",
+    "rows": 1630,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.026,
+    "neutralAfter": 0.026,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-18-00-27.jsonl",
+    "rows": 2280,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.003,
+    "neutralAfter": 0.003,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-18-02-25.jsonl",
+    "rows": 1834,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.028,
+    "neutralAfter": 0.028,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-18-03-49.jsonl",
+    "rows": 662,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.029,
+    "neutralAfter": 0.029,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-18-17-12.jsonl",
+    "rows": 2573,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-18-40-18.jsonl",
+    "rows": 2876,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.032,
+    "neutralAfter": 0.032,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-21-09-56.jsonl",
+    "rows": 1608,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.061,
+    "neutralAfter": 0.061,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-21-11-05.jsonl",
+    "rows": 8920,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.072,
+    "neutralAfter": 0.072,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-21-23-02.jsonl",
+    "rows": 5093,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.088,
+    "neutralAfter": 0.088,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-21-26-32.jsonl",
+    "rows": 1872,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.019,
+    "neutralAfter": 0.019,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-21-48-17.jsonl",
+    "rows": 2371,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.06,
+    "neutralAfter": 0.06,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-01-21-49-54.jsonl",
+    "rows": 5256,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.061,
+    "neutralAfter": 0.061,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-02-20-50-42.jsonl",
+    "rows": 1272,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-02-20-51-40.jsonl",
+    "rows": 1943,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.083,
+    "neutralAfter": 0.083,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-03-16-56-20.jsonl",
+    "rows": 2917,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.014,
+    "neutralAfter": 0.014,
+    "trimmed": 0
+   },
+   {
+    "name": "rpl-1v1-2026-12-03-16-58-14.jsonl",
+    "rows": 1210,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0,
+    "neutralAfter": 0,
+    "trimmed": 0
+   }
+  ],
+  "dagger_rows": 0
+ },
+ "metrics": {
+  "val_mse_f": 0.03963972628116608,
+  "val_mse_t": 0.011119846254587173,
+  "baseline_mse_f": 0.7554386854171753,
+  "baseline_mse_t": 0.22228585183620453,
+  "r2_f": 0.9467930197715759,
+  "r2_t": 0.9499621391296387,
+  "sign_agree_f": 0.9309719934102142
+ }
+}
