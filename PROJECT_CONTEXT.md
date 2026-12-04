@@ -298,3 +298,9 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - **Phase 4 (recorder 2v2)** : en 2v2 (`?airec=1`), seul l'enregistrement est disponible (② ). Session `mode:'2v2'` : 4 blocs `self, ally, opp1, opp2` + `score_self, score_opp, time_left`. Les pipelines 1v1 et 2v2 s'ignorent mutuellement.
 - **Phase 5 (modèle tactique)** : `node training/export_tactics.mjs <dossier>` puis `python training/train_2v2.py tactics.json`. Rôles (attaque/défense/soutien) et position visée déduits a posteriori d'une fenêtre de 1 s (heuristiques, seuils dans `ai/dataset2v2.js`). Sorties ONNX : `role` (3 logits), `target` (x, z). Non entraîné sur données réelles à ce jour.
 - **Phase 6 (combinaison)** : à faire après un 1v1 stable et des sessions 2v2 réelles.
+
+## 03/12/2026 — Résultat DAgger 2 et protocole d'expérience contrôlée
+- DAgger 2 vs ctrl1v1_20261201-225314 (N = 30) : 4-0-26, buts 34-106, score 13 % [5–30 %] : nettement moins bon. DAgger 1 (N = 5) était déjà moins bon.
+- Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
+- NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
+- Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
