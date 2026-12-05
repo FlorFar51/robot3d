@@ -68,7 +68,7 @@ const PT = {
   'Centre de gravité hauteur (− bas, + haut)': 'Centro de gravidade, altura (− baixo, + alto)',
   'Centre de gravité avant/arrière (− arrière, + vers le nez)': 'Centro de gravidade frente/trás (− trás, + rumo ao nariz)',
   'Largeur du terrain': 'Largura do campo', 'Longueur du terrain': 'Comprimento do campo', 'Largeur des buts': 'Largura dos gols',
-  'Format : robots par équipe (1 = 1v1, 2 = 2v2)': 'Formato: robôs por equipe (1 = 1v1, 2 = 2v2)',
+  'Format : robots par équipe (1 = 1v1, 2 = 2v2, 3 = 3v3)': 'Formato: robôs por equipe (1 = 1v1, 2 = 2v2, 3 = 3v3)',
   'Nez arrondi : rayon du creux': 'Nariz arredondado: raio da cavidade', 'Nez arrondi : profondeur du creux (≤ ½ palet)': 'Nariz arredondado: profundidade da cavidade (≤ ½ disco)',
   'Coins du ring : rayon (règlement : 0,12 à 0,15 m)': 'Cantos do ringue: raio (regulamento: 0,12 a 0,15 m)',
   'Caméra latérale : hauteur': 'Câmera lateral: altura', 'Caméra latérale : éloignement du ring': 'Câmera lateral: distância do ringue',

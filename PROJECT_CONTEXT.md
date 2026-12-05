@@ -1,6 +1,6 @@
 # PROJECT_CONTEXT — Robot Push Lab
 
-Dernière mise à jour : 21/11/2026 (Hockey 1v1 / 2v2 (3v3 retiré le 27/11/2026) ; réinitialisation du palet ; reprise sans blocage après un but ; HUD Diffusion ; difficulté d'IA 1-10 ; refonte de l'interface).
+Dernière mise à jour : 21/11/2026 (Hockey 1v1 / 2v2 (3v3 rétabli le 05/12/2026) ; réinitialisation du palet ; reprise sans blocage après un but ; HUD Diffusion ; difficulté d'IA 1-10 ; refonte de l'interface).
 
 ## 1. Architecture
 
@@ -304,3 +304,8 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
 - NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
 - Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
+
+## 05/12/2026 — 3v3 rétabli, exercices, modèle de référence
+- **3v3** : `teamSize` 1-3 (curseur, bouton du menu, URL). `humanPlayers` reste limité à 4 (claviers A/B + manettes). Aucun paramètre physique ni de terrain nouveau : le ring Micro est fixe (`fieldGrow` 0), `H.arenaFor`, `H.startPose` et `H.aiCommand` étaient déjà génériques en n robots par équipe. Départs : x = -0,41 / 0 / +0,41 m, z = ±0,99 m. L'enregistreur/évaluateur IA reste 1v1 (+ enregistreur 2v2) : désactivé en 3v3.
+- **Exercices** (`ai/scenarios.js`) : les marges (0,65 à 1,2 m) venaient de l'ancien grand terrain, donc « collé au mur », « coin », « loin » et « palet contre le mur » ne l'étaient pas dans le ring de 1,65 × 3,3 m. Elles sont maintenant proportionnelles au rayon du robot (`robotR`, crochets compris), au rayon du palet et à l'ouverture des buts, passés par `aiPlace`. Robot jamais face à l'ouverture du but, palet jamais sous un robot, `aiPlace` évite aussi les autres robots (30 tirages). Les tirages restent aléatoires (`Math.random`) ; `makeScenario` accepte un générateur à graine (test de reproductibilité).
+- **Modèle de référence** : `REFERENCE_ID` (`ai/model-panel.js`) = `ctrl1v1_20261204-005620-s0`. S'il est importé dans « Mes modèles » et qu'aucun ★ n'existe, il est marqué ★ ; l'adversaire B du panneau Évaluer prend par défaut le modèle ★. Les modèles et leurs poids ne sont jamais modifiés. Les modèles sont dans IndexedDB du navigateur, pas chargés depuis `models/`.

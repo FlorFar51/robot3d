@@ -323,3 +323,14 @@ test('IA : ralentit près du palet pour le conduire', () => {
   const arena = { width: 1.65, length: 3.3, unit: 0.1 }, mk = z => H.aiCommand({ self: { x: 0, z, fx: 0, fz: 1 }, team: 1, slot: 0, n: 1, role: 'chase', puck: { x: 0, z: 0 }, arena, profile: H.aiProfile(10) });
   assert.ok(Math.abs(mk(-0.2).f) < Math.abs(mk(-1.0).f), 'plus lent à 20 cm qu\'à 1 m');
 });
+
+test('3v3 sur le ring Micro : 6 robots, côtés corrects, aucun chevauchement au départ', () => {
+  const a = H.arenaFor(3, { fieldWidth: 1.65, fieldLength: 3.3, fieldGrow: 0 }), poses = [];
+  for (let k = 0; k < 3; k++) for (const team of [0, 1]) poses.push({ team, ...H.startPose(team, k, 3, a) });
+  assert.equal(poses.length, 6);
+  for (const p of poses) {
+    assert.ok(Math.abs(p.x) <= a.width / 2 - 0.2 && Math.abs(p.z) < a.length / 2 - 0.5);
+    assert.equal(Math.sign(p.z), p.team === 0 ? 1 : -1);
+  }
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) assert.ok(Math.hypot(poses[i].x - poses[j].x, poses[i].z - poses[j].z) >= 0.3, `robots ${i}/${j} trop proches`);
+});
