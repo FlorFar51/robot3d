@@ -21,7 +21,7 @@ export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, un
       for (;;) {
         env.step(); await env.settle(); s = env.state(); tr.update(s); sim += env.dt;
         if (s.phase === 'ended' || sim > maxSimSeconds) break;
-        if (++k % 128 === 0 && now() - last > 12) { await yieldUI(); last = now(); if (cancelled()) break; }
+        if (++k % 128 === 0 && now() - last > 40) { await yieldUI(); last = now(); if (cancelled()) break; }
       }
       if (cancelled()) break;
       matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result() });
