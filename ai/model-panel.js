@@ -59,7 +59,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
   selS.onchange = () => { selS.blur(); choose('seat', selS.value); };
   selO.onchange = () => { selO.blur(); choose('opp', selO.value); };
   rv.onchange = () => { rv.blur(); ls.set(K.rv, rv.checked ? '1' : '0'); };
-  q('[data-place]').onclick = (e) => { e.target.blur(); onPlace(q('[data-scn]').value); };
+  q('[data-place]').onclick = (e) => { e.target.blur(); const r = onPlace(q('[data-scn]').value); if (r) say(r); };
   q('[data-scn]').onchange = (e) => e.target.blur();
 
   listParent.addEventListener('click', async (e) => {

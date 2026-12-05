@@ -100,3 +100,13 @@ test('--no-dagger : mêmes sessions sans les corrections', () => {
   const d = buildDataset([sess([[-1, 0, 0], [-1, 0, 0]], false), sess([[-0.5, 0.2, 0], [-0.5, 0.2, 0]], true)], [], { skipDagger: true });
   assert.equal(d.X.length, 2); assert.match(d.skipped[0].reason, /DAgger exclues/);
 });
+
+test('exercices : la règle « palet immobile 6 s » du moteur défait l’exercice sauf si le compteur est suspendu (match.stall = -1e9)', () => {
+  const cfg = { periodDuration: 300, winningScore: 0, goalDelay: 2, resetPuck: true, arenaW: 6, arenaL: 10, goalWidth: 2, goalDepth: 1, wallH: 0.5, unit: 1, puckRadius: 0.05 };
+  const resting = { x: 1, y: 0.05, z: 2, speed: 0 }, still = (m, secs) => { const ev = []; for (let i = 0; i < secs * 60; i++) ev.push(...H.stepMatch(m, 1 / 60, resting)); return ev.map((e) => e.type); };
+  const play = () => { const m = H.createMatch(cfg); for (let i = 0; i < 60 * 8 && m.phase !== 'play'; i++) H.stepMatch(m, 1 / 60, { x: 0, y: 0.5, z: 0, speed: 0 }); assert.equal(m.phase, 'play'); return m; };
+  assert.ok(still(play(), 8).includes('stall'));                                       // sans correction : remise au centre
+  const m = play(); m.stall = -1e9; assert.ok(!still(m, 60).includes('stall'));        // avec : l'exercice tient
+  H.stepMatch(m, 1 / 60, { x: 1, y: 0.05, z: 2, speed: 3 });                           // le palet bouge : règle normale rétablie
+  assert.ok(still(m, 8).includes('stall'));
+});
