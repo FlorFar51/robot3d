@@ -5,6 +5,8 @@ import { idbBackend } from './store.js';
 import { createTakeover, createButtonEdge } from './dagger.js';
 import { SCENARIOS } from './scenarios.js';
 
+// Modèle de référence de la compétition : DAgger s0 (models/comparaison_avec/). Marqué ★ automatiquement s'il est importé et qu'aucun autre ★ n'existe ; jamais retiré ni remplacé.
+const REFERENCE_ID = 'ctrl1v1_20261204-005620-s0';
 const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/', K = { seat: 'robotPushLabAiSeat', opp: 'robotPushLabAiOpp', old: 'robotPushLabAiModelId', rv: 'robotPushLabAiRecov' };
 let ortP;
 const getOrt = () => ortP || (ortP = import(ORT + 'ort.min.mjs').then((m) => { const o = m.default || m; o.env.wasm.wasmPaths = ORT; o.env.wasm.numThreads = 1; return o; }));
@@ -39,6 +41,8 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
 
   async function refreshLists() {
     models = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
+    const s0 = models.find((m) => m.id === REFERENCE_ID);
+    if (s0 && !models.some((m) => m.ref)) { const r = await db.get(s0.id); if (r) { await db.put({ ...s0, ref: true }, r.data); s0.ref = true; } }
     selS.innerHTML = '<option value="">Moi seul (manette)</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))} — l’IA pilote, je corrige</option>`).join('');
     selO.innerHTML = '<option value="">IA de base</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))}</option>`).join('');
     if (seatId && !byId(seatId)) seatId = ''; if (oppId && !byId(oppId)) oppId = '';

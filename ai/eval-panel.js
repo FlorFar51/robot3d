@@ -21,7 +21,7 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
     const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(model.label(m.id))}</option>`).join('');
     selA.innerHTML = selB.innerHTML = opts;
     selA.value = ms.some((m) => m.id === a) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
-    selB.value = ms.some((m) => m.id === b) ? b : '';
+    selB.value = ms.some((m) => m.id === b) ? b : (ms.find((m) => m.ref) || {}).id || '';   // adversaire par défaut = modèle ★ (s0), sinon IA de base
   });
   async function renderHist() {
     const l = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));

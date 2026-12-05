@@ -34,6 +34,27 @@ test('bouton Options : front montant uniquement', () => {
   assert.equal(edge(), false); pressed = true; assert.equal(edge(), true); assert.equal(edge(), false); pressed = false; edge(); pressed = true; assert.equal(edge(), true);
 });
 
+// Ring Micro réel (1,65 × 3,3 m, robot ≈ 0,16 m de rayon, palet Ø 31,7 mm, buts 0,52 m) : aucun chevauchement, rien hors limites, bonne orientation.
+test('exercices : ring Micro, aucun chevauchement ni position hors limites', () => {
+  const A = { width: 1.65, length: 3.3, robotR: 0.162, puckR: 0.01585, goalWidth: 0.52 }, hw = A.width / 2, hl = A.length / 2;
+  const seeded = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (const k of Object.keys(SCENARIOS)) for (const team of [0, 1]) for (let i = 0; i < 400; i++) {
+    const { robot: r, puck: p } = makeScenario(k, { ...A, team }, seeded(i + 1)), tag = `${k} équipe ${team} #${i}`;
+    assert.ok(Math.abs(Math.hypot(r.fx, r.fz) - 1) < 1e-9, `${tag} : cap non unitaire`);
+    assert.ok(Math.abs(r.x) <= hw - A.robotR && Math.abs(r.z) <= hl - A.robotR, `${tag} : robot touche un mur`);
+    assert.ok(Math.abs(p.x) <= hw - A.puckR && Math.abs(p.z) <= hl - A.puckR, `${tag} : palet hors ring`);
+    assert.ok(Math.hypot(p.x - r.x, p.z - r.z) >= A.robotR + A.puckR, `${tag} : palet sous le robot`);
+    if (Math.abs(r.z) > hl - 2 * A.robotR) assert.ok(Math.abs(r.x) >= A.goalWidth / 2 + A.robotR - 1e-9 || k === 'puckwall', `${tag} : robot devant l’ouverture du but`);
+    if (k === 'wall') assert.ok(Math.abs(r.x) >= hw - 1.2 * A.robotR || Math.abs(r.z) >= hl - 1.2 * A.robotR, `${tag} : pas collé au mur`);
+    if (k === 'wall') assert.ok(Math.abs(r.fx) + Math.abs(r.fz) === 1, `${tag} : doit faire face au mur`);
+    if (k === 'corner') assert.ok(Math.abs(r.x) >= hw - 1.2 * A.robotR && Math.abs(r.z) >= hl - 1.2 * A.robotR, `${tag} : pas dans le coin`);
+    if (k === 'away') assert.ok((p.x - r.x) * r.fx + (p.z - r.z) * r.fz < 0, `${tag} : doit tourner le dos au palet`);
+    if (k === 'far') assert.ok(Math.hypot(p.x - r.x, p.z - r.z) > 2.5, `${tag} : palet pas assez loin`);
+    if (k === 'puckwall') assert.ok(hw - Math.abs(p.x) < 2 * A.puckR && (p.x - r.x) * r.fx > 0, `${tag} : palet contre le mur, robot face à lui`);
+    assert.deepEqual(makeScenario(k, { ...A, team }, seeded(i + 1)), { robot: r, puck: p }, `${tag} : non reproductible à graine égale`);
+  }
+});
+
 test('exercices : positions dans l’arène, robot réellement collé au mur / face au mur', () => {
   const a = { width: 6, length: 10, team: 0 };
   for (const k of Object.keys(SCENARIOS)) for (let i = 0; i < 50; i++) {
