@@ -2,6 +2,7 @@
 // exercices de placement et gestion des modèles (nom, ★ référence, import ONNX + .json). Les modèles restent dans IndexedDB et ne sont jamais écrasés.
 import { loadPolicy, createController } from './policy.js';
 import { idbBackend } from './store.js';
+import { createRescue, wrapWithRescue, hasRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
 import { createTakeover, createButtonEdge } from './dagger.js';
 import { SCENARIOS } from './scenarios.js';
 
@@ -13,10 +14,11 @@ const getOrt = () => ortP || (ortP = import(ORT + 'ort.min.mjs').then((m) => { c
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onChange = () => {}, onPlace = () => {} }) {
+export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onChange = () => {}, onPlace = () => {}, isPlaying = () => true }) {
   const db = idbBackend('robotPushLab-models'), policies = new Map(), take = createTakeover(), optBtn = createButtonEdge(9);
   let models = [], seatId = ls.get(K.seat) || '', oppId = ls.get(K.opp) ?? ls.get(K.old) ?? '', seat = null, opp = null, ev = null, badge = '', subs = [];
-  const nm = (m) => `${m.ref ? '★ ' : ''}${m.alias || m.id}`, byId = (id) => models.find((m) => m.id === id), label = (id) => (id ? (byId(id) ? nm(byId(id)) : id) : 'IA de base');
+  const nm = (m) => `${m.ref ? '★ ' : ''}${m.alias || m.id}`, byId = (id) => models.find((m) => m.id === baseId(id)), label = (id) => (id ? (byId(id) ? nm(byId(id)) + (hasRescue(id) ? ' + secours' : '') : id) : 'IA de base');   // « <modèle>+secours » = même modèle + règle de secours (ai/rescue.js), expérimental
+  const variantIds = () => models.flatMap((m) => [m.id, m.id + RESCUE_SUFFIX]);
 
   parent.innerHTML = `<div class="hint">IA de base = l’IA d’origine du jeu. IA entraînée = un modèle appris sur tes parties (gestion en ④).</div>
     <div class="row"><label>🔵 Mon robot</label><select data-seat></select></div><div class="hint" data-seathint></div>
@@ -33,18 +35,19 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
   const refreshSeatBadge = () => (seat ? setBadge('L’IA pilote', 'ai') : setBadge('Moi', ''));
 
   async function getPolicy(id) {
+    id = baseId(id);
     if (policies.has(id)) return policies.get(id);
     const rec = await db.get(id); if (!rec) throw new Error('modèle introuvable : ' + id);
     const meta = JSON.parse(rec.data.json), p = await loadPolicy(rec.data.onnx, meta, await getOrt()); policies.set(id, p); return p;
   }
-  const makeCtl = async (id) => (id ? createController(await getPolicy(id), { hz: (await getPolicy(id)).meta.hz || 30 }) : null);
+  const makeCtl = async (id) => { if (!id) return null; const pol = await getPolicy(id), c = createController(pol, { hz: pol.meta.hz || 30 }); return hasRescue(id) ? wrapWithRescue(c, createRescue(), { playing: isPlaying }) : c; };
 
   async function refreshLists() {
     models = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
     const s0 = models.find((m) => m.id === REFERENCE_ID);
     if (s0 && !models.some((m) => m.ref)) { const r = await db.get(s0.id); if (r) { await db.put({ ...s0, ref: true }, r.data); s0.ref = true; } }
-    selS.innerHTML = '<option value="">Moi seul (manette)</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))} — l’IA pilote, je corrige</option>`).join('');
-    selO.innerHTML = '<option value="">IA de base</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))}</option>`).join('');
+    selS.innerHTML = '<option value="">Moi seul (manette)</option>' + variantIds().map((id) => `<option value="${esc(id)}">🤖 ${esc(label(id))} — l’IA pilote, je corrige</option>`).join('');
+    selO.innerHTML = '<option value="">IA de base</option>' + variantIds().map((id) => `<option value="${esc(id)}">🤖 ${esc(label(id))}</option>`).join('');
     if (seatId && !byId(seatId)) seatId = ''; if (oppId && !byId(oppId)) oppId = '';
     selS.value = seatId; selO.value = oppId;
     lq('[data-list]').innerHTML = models.map((m) => `<div class="row" data-m="${esc(m.id)}"><input type="checkbox" data-inc title="Inclure dans « Classer les modèles cochés »"${m.inc === false ? '' : ' checked'}><button data-ref title="Marquer comme référence">${m.ref ? '★' : '☆'}</button><input type="text" data-alias maxlength="40" value="${esc(m.alias || '')}" placeholder="${esc(m.id)}" style="flex:1;min-width:8em"><button data-del title="Retirer ce modèle du navigateur">✕</button>

@@ -1,5 +1,6 @@
 // Section ③ « Évaluer » : N matchs automatisés, candidat (A) contre adversaire (B), côtés alternés, mêmes graines pour tous les candidats.
 // A et B = IA de base ou n'importe quel modèle (nouveau modèle contre modèle de référence, contrôle IA de base contre IA de base...).
+import { withRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
 import { runEvaluation, formatSummary, formatRanking } from './evaluate.js';
 import { idbBackend, download } from './store.js';
 
@@ -11,33 +12,34 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
   el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
     <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
     <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
-    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div><div data-p></div>
+    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div>
+    <label class="hint"><input data-rk type="checkbox"> Classement : ajouter aussi chaque modèle avec la règle de secours (variantes « + secours », expérimental)</label><div data-p></div>
     <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
   parent.appendChild(el);
   const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
   let busy = false, stop = false;
 
   model.subscribe((ms) => {
-    const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(model.label(m.id))}</option>`).join('');
+    const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.flatMap((m) => [m.id, m.id + RESCUE_SUFFIX]).map((id) => `<option value="${esc(id)}">🤖 ${esc(model.label(id))}</option>`).join('');
     selA.innerHTML = selB.innerHTML = opts;
-    selA.value = ms.some((m) => m.id === a) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
-    selB.value = ms.some((m) => m.id === b) ? b : (ms.find((m) => m.ref) || {}).id || '';   // adversaire par défaut = modèle ★ (s0), sinon IA de base
+    selA.value = a && ms.some((m) => m.id === baseId(a)) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
+    selB.value = b && ms.some((m) => m.id === baseId(b)) ? b : (ms.find((m) => m.ref) || {}).id || '';   // adversaire par défaut = modèle ★ (s0), sinon IA de base
   });
   async function renderHist() {
     const l = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
     hist.innerHTML = l.map((m) => `<li><span>${m.created.slice(5, 16).replace('T', ' ')} · ${esc(m.label)} · ${m.W}-${m.D}-${m.L} · ${Math.round(m.score * 100)} % (N=${m.n})</span><span><button data-x="${m.id}">Exporter</button> <button data-d="${m.id}">✕</button></span></li>`).join('') || '<li>Aucune évaluation</li>';
   }
   async function ranking() {   // chaque modèle (≠ B) contre B, mêmes N / niveau / graine : le critère de choix est le résultat en match, pas l'erreur de validation
-    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, cands = model.models.filter((m) => m.id !== b && m.inc !== false), rows = [];
+    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, bases = model.models.filter((m) => m.inc !== false).map((m) => m.id), cands = ($('[data-rk]').checked ? bases.flatMap((id) => [id, withRescue(id)]) : bases).filter((id) => id !== b), rows = [];
     if (!cands.length) { pr.textContent = 'Aucun modèle coché à classer (cases en ④).'; return; }
     busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
     try {
-      for (const [i, m] of cands.entries()) {
-        if (stop) break; await model.prepareEval(m.id, b);
-        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(m.id)} · match ${k}/${t}`; } });
+      for (const [i, id] of cands.entries()) {
+        if (stop) break; await model.prepareEval(id, b);
+        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
         if (!rep.n || stop) break;
-        const la = model.label(m.id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
-        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id: m.id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
+        const la = model.label(id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
+        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
         await db.put({ id: `e_${Date.now().toString(36)}${i}`, created: rep.created, label: rep.label, W: rep.summary.W, D: rep.summary.D, L: rep.summary.L, score: rep.summary.score, n: rep.summary.n }, rep);
       }
       if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n); out.hidden = false; }

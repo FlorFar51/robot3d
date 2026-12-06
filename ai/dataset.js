@@ -2,6 +2,7 @@
 // Anti-fuite : la commande « précédente » en entrée = commande de la ligne précédente du même segment (0 au début), jamais la cible de la ligne.
 import { rowToFrame, egoFeatures, FEATURE_NAMES } from './features.js';
 import { parseJSONL } from './recorder.js';
+import { rowWeights, normalizeMean } from './weighting.js';
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
@@ -22,7 +23,7 @@ function trimNeutral(items, pad) {
   return items.filter((_, i) => keep[i]);
 }
 
-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false } = {}) {
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false } = {}) {
   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
   texts.forEach((txt, k) => {
     const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
@@ -30,6 +31,10 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
     if (skipDagger && header.dagger) return d.skipped.push({ name, reason: 'corrections DAgger exclues (--no-dagger)' });
     if (!d.arena) { d.arena = { width: a.width, length: a.length, unit: a.unit || 1 }; d.hz = header.hz; }
     if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
+    // Pondération optionnelle (futur autorisé pour le POIDS seulement ; X est calculé comme avant, sans le futur).
+    const wopt = weighting ? (weighting === true ? {} : weighting) : null, frames = wopt ? rows.map((r) => { const f = rowToFrame(r, 2); return { seg: f.seg, puck: f.puck, self: f.blocks[0] }; }) : null;
+    const mw = wopt ? rowWeights(frames, { team: header.team, arena: d.arena, hz: header.hz, ...wopt }) : null;
+    if (mw && !d.weighting) d.weighting = { version: 1, ...mw.params };
     let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
     rows.forEach((row, idx) => {
       const f = rowToFrame(row, 2), [me, op] = f.blocks;
@@ -37,11 +42,13 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
       prev = { seg: f.seg, f: me.f, t: me.t };
       if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
       if (last !== idx - 1) run++; last = idx;
-      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t] });
+      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1 });
     });
     const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
-    for (const i of kept) { d.X.push(i.x); d.Y.push(i.y); d.w.push(wt); d.sid.push(d.sessions.length); }
-    d.sessions.push({ name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
+    const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;   // moyenne 1 par session : le poids ×daggerWeight de la session est conservé
+    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); });
+    const ws = mult ? { min: +Math.min(...mult).toFixed(2), max: +Math.max(...mult).toFixed(2), boosted: mult.filter((v) => v > 1.25).length, reduced: mult.filter((v) => v < 0.8).length, ...mw.info } : undefined;
+    d.sessions.push({ weights: ws, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
   });
   return d;
 }
