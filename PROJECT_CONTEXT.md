@@ -322,3 +322,6 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 06/12/2026 — Audit des sessions
 - `training/audit_sessions.mjs` (+ `export_dataset.mjs --exclude … --drop-blocked`, `buildDataset({ dropBlocked })`) : sessions 22-46-15 et 22-51-52 écartées (recul 48-53 %, 7-11 % de poussées à l'arrêt, 2-4× plus éloignées de s0) ; s51 (dagger6) les avait intégrées (accord de signe de f en validation 0,899 contre 0,935 pour s30-s34).
+
+## 06/12/2026 — Référence IA de base
+- `ai/baseref.js` + `buildDataset({ ref })` / `export_dataset.mjs --ref-base [--ref-weight N] [--ref-all]` : états lents conduits par le modèle étiquetés par `hockey.aiCommand` (niveau 7, poids 0,3), champ `src` ('h'/'r') ; `train_1v1.py` garde ces lignes hors validation. Tests : `ai/baseref.test.js`.
