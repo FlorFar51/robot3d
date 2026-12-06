@@ -325,3 +325,7 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 06/12/2026 — Référence IA de base
 - `ai/baseref.js` + `buildDataset({ ref })` / `export_dataset.mjs --ref-base [--ref-weight N] [--ref-all]` : états lents conduits par le modèle étiquetés par `hockey.aiCommand` (niveau 7, poids 0,3), champ `src` ('h'/'r') ; `train_1v1.py` garde ces lignes hors validation. Tests : `ai/baseref.test.js`.
+
+## 06/12/2026 — Évaluation plus rapide
+- Classement : arrêt anticipé (`earlyStopRule`, case cochée par défaut) : un candidat est écarté après ≥ 8 matchs (pairs) si le haut de son intervalle de confiance est sous le bas de celui du meilleur déjà évalué en entier ; signalé « ⏹ arrêté à k/N » dans le classement.
+- `aiEvalEnv.step` saute le compte à rebours et la pause d'égalité (phases verrouillées, ignorées par les métriques) ; les phases but/remise en jeu sont conservées (les robots s'y replacent). Tests : `ai/earlystop.test.js`.
