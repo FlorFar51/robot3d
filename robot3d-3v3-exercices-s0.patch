@@ -1,5 +1,5 @@
 diff --git a/PROJECT_CONTEXT.md b/PROJECT_CONTEXT.md
-index 2cef421..53b0b77 100644
+index 2cef421..9034d6c 100644
 --- a/PROJECT_CONTEXT.md
 +++ b/PROJECT_CONTEXT.md
 @@ -1,6 +1,6 @@
@@ -10,7 +10,7 @@ index 2cef421..53b0b77 100644
  
  ## 1. Architecture
  
-@@ -304,3 +304,24 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
+@@ -304,3 +304,28 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
  - Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
  - NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
  - Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
@@ -35,6 +35,10 @@ index 2cef421..53b0b77 100644
 +
 +## 06/12/2026 — Référence IA de base
 +- `ai/baseref.js` + `buildDataset({ ref })` / `export_dataset.mjs --ref-base [--ref-weight N] [--ref-all]` : états lents conduits par le modèle étiquetés par `hockey.aiCommand` (niveau 7, poids 0,3), champ `src` ('h'/'r') ; `train_1v1.py` garde ces lignes hors validation. Tests : `ai/baseref.test.js`.
++
++## 06/12/2026 — Évaluation plus rapide
++- Classement : arrêt anticipé (`earlyStopRule`, case cochée par défaut) : un candidat est écarté après ≥ 8 matchs (pairs) si le haut de son intervalle de confiance est sous le bas de celui du meilleur déjà évalué en entier ; signalé « ⏹ arrêté à k/N » dans le classement.
++- `aiEvalEnv.step` saute le compte à rebours et la pause d'égalité (phases verrouillées, ignorées par les métriques) ; les phases but/remise en jeu sont conservées (les robots s'y replacent). Tests : `ai/earlystop.test.js`.
 diff --git a/ai/audit.test.js b/ai/audit.test.js
 new file mode 100644
 index 0000000..aff05c8
@@ -221,24 +225,59 @@ index b9ffdd5..3531088 100644
    });
    return d;
  }
+diff --git a/ai/earlystop.test.js b/ai/earlystop.test.js
+new file mode 100644
+index 0000000..aff1925
+--- /dev/null
++++ b/ai/earlystop.test.js
+@@ -0,0 +1,26 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { runEvaluation, earlyStopRule, summarize, formatRanking } from './evaluate.js';
++
++const robot = (team) => ({ team, x: 0, z: team === 0 ? 3 : -3, fx: 0, fz: team === 0 ? -1 : 1, vx: 0, vz: 0, f: 0, t: 0, stuck: false });
++// faux environnement : chaque match dure 3 pas ; le candidat (focus) gagne si wins(i) est vrai
++const fakeEnv = (wins) => { let i = -1, k = 0, focus = 0; return { dt: 1 / 60, check: () => null, begin() {}, end() {}, seed() {}, reset(f) { i++; k = 0; focus = f; }, step() { k++; }, settle: async () => {}, state: () => ({ phase: k >= 3 ? 'ended' : 'play', score: wins(i) ? (focus === 0 ? [1, 0] : [0, 1]) : (focus === 0 ? [0, 1] : [1, 0]), puck: { x: 0, z: 0, vx: 0, vz: 0 }, robots: [robot(0), robot(1)] }) }; };
++const run = (wins, shouldStop, n = 20) => runEvaluation({ env: fakeEnv(wins), n, arenaL: 10, shouldStop });
++
++test('arrêt anticipé : un candidat toujours battu est écarté après 8 matchs (nombre pair), un bon candidat va au bout', async () => {
++  const strong = { n: 20, ci: [0.8, 1], score: 1 };
++  const loser = await run(() => false, earlyStopRule(strong)); assert.equal(loser.n, 8); assert.match(loser.early, /derrière/);
++  const winner = await run(() => true, earlyStopRule(strong)); assert.equal(winner.n, 20); assert.equal(winner.early, null);
++});
++
++test('arrêt anticipé : aucune règle sans meilleur de référence, ni avec un référent trop court, ni à nombre impair', async () => {
++  assert.equal((await run(() => false, earlyStopRule(undefined))).n, 20, 'premier candidat : jamais écarté');
++  assert.equal((await run(() => false, earlyStopRule({ n: 4, ci: [0.9, 1] }))).n, 20, 'référent < 8 matchs');
++  const rule = earlyStopRule({ n: 20, ci: [0.8, 1] }); assert.equal(rule(Array.from({ length: 9 }, () => ({ focus: 0, score: [0, 1], metrics: [{}, {}] }))), false);
++});
++
++test('arrêt anticipé : sans règle le comportement est inchangé, et le classement signale les arrêts', async () => {
++  const full = await run((i) => i % 2 === 0); assert.equal(full.n, 20); assert.equal(full.early, null);
++  const s = (await run(() => false, earlyStopRule({ n: 20, ci: [0.8, 1] }))).summary;
++  assert.match(formatRanking([{ label: 'A', s: full.summary }, { label: 'B', s, early: 'clairement derrière le meilleur' }], 20), /arrêté à 8\/20/);
++});
 diff --git a/ai/eval-panel.js b/ai/eval-panel.js
-index b39a87f..578de8d 100644
+index b39a87f..9dd039b 100644
 --- a/ai/eval-panel.js
 +++ b/ai/eval-panel.js
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  // Section ③ « Évaluer » : N matchs automatisés, candidat (A) contre adversaire (B), côtés alternés, mêmes graines pour tous les candidats.
  // A et B = IA de base ou n'importe quel modèle (nouveau modèle contre modèle de référence, contrôle IA de base contre IA de base...).
+-import { runEvaluation, formatSummary, formatRanking } from './evaluate.js';
 +import { withRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
- import { runEvaluation, formatSummary, formatRanking } from './evaluate.js';
++import { earlyStopRule, runEvaluation, formatSummary, formatRanking } from './evaluate.js';
  import { idbBackend, download } from './store.js';
  
-@@ -11,33 +12,34 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
+ const yieldUI = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });   // non bridé en onglet masqué
+@@ -11,33 +12,35 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
    el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
      <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
      <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
 -    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div><div data-p></div>
 +    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div>
-+    <label class="hint"><input data-rk type="checkbox"> Classement : ajouter aussi chaque modèle avec la règle de secours (variantes « + secours », expérimental)</label><div data-p></div>
++    <label class="hint"><input data-rk type="checkbox"> Classement : ajouter aussi chaque modèle avec la règle de secours (variantes « + secours », expérimental)</label>
++    <label class="hint"><input data-es type="checkbox" checked> Classement : arrêt anticipé (écarte un modèle dès qu’il est clairement derrière le meilleur, après ≥ 8 matchs)</label><div data-p></div>
      <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
    parent.appendChild(el);
    const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
@@ -268,20 +307,32 @@ index b39a87f..578de8d 100644
 -        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(m.id)} · match ${k}/${t}`; } });
 +      for (const [i, id] of cands.entries()) {
 +        if (stop) break; await model.prepareEval(id, b);
-+        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
++        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, shouldStop: (ms) => ($('[data-es]').checked ? earlyStopRule(rows.filter((r) => !r.early).sort((x, y) => y.s.score - x.s.score)[0]?.s)(ms) : false), onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
          if (!rep.n || stop) break;
 -        const la = model.label(m.id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
 -        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id: m.id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
-+        const la = model.label(id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
++        const la = model.label(id), lb = model.label(b); rows.push({ label: la, s: rep.summary, early: rep.early });
 +        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
          await db.put({ id: `e_${Date.now().toString(36)}${i}`, created: rep.created, label: rep.label, W: rep.summary.W, D: rep.summary.D, L: rep.summary.L, score: rep.summary.score, n: rep.summary.n }, rep);
        }
        if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n); out.hidden = false; }
 diff --git a/ai/evaluate.js b/ai/evaluate.js
-index 6d31d61..bf2d447 100644
+index 6d31d61..089e833 100644
 --- a/ai/evaluate.js
 +++ b/ai/evaluate.js
-@@ -21,7 +21,7 @@ export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, un
+@@ -10,9 +10,9 @@ export function wilson(p, n, z = 1.96) {
+ // env : { dt, check()->string|null, begin(), end(), reset(modelTeam, level), step(), settle()->Promise, state() }
+ // Candidat (A = « focus ») contre adversaire (B), côtés alternés à chaque match. Le choix de A/B (IA de base ou modèle) est fait avant, dans l'env.
+ // Mêmes graines pour tous les candidats : le bruit de l'IA de base est identique d'un candidat à l'autre (match i = graine seed+i).
+-export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, unit = 1, maxSimSeconds = 1500, yieldUI = async () => {}, onProgress = () => {}, cancelled = () => false, now = () => performance.now() }) {
++export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, unit = 1, maxSimSeconds = 1500, yieldUI = async () => {}, onProgress = () => {}, cancelled = () => false, shouldStop = () => false, now = () => performance.now() }) {
+   const err = env.check(); if (err) throw new Error(err);
+-  const matches = []; let params = null; env.begin();
++  const matches = []; let params = null, early = null; env.begin();
+   try {
+     for (let i = 0; i < n && !cancelled(); i++) {
+       const focus = i % 2;
+@@ -21,14 +21,26 @@ export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, un
        for (;;) {
          env.step(); await env.settle(); s = env.state(); tr.update(s); sim += env.dt;
          if (s.phase === 'ended' || sim > maxSimSeconds) break;
@@ -290,6 +341,34 @@ index 6d31d61..bf2d447 100644
        }
        if (cancelled()) break;
        matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result() });
+       onProgress(matches.length, n);
++      early = shouldStop(matches) || null; if (early) break;   // arrêt anticipé (voir earlyStopRule)
+     }
+   } finally { env.end(); }
+-  return { level, seed, n: matches.length, params: { ...params, unit, arenaL, dt: env.dt }, matches, summary: summarize(matches) };
++  return { level, seed, n: matches.length, params: { ...params, unit, arenaL, dt: env.dt }, matches, early, summary: summarize(matches) };
++}
++
++// Arrêt anticipé d'un candidat : après au moins minN matchs (nombre PAIR : côtés équilibrés), on s'arrête si le HAUT de son intervalle de confiance
++// est sous le BAS de celui du meilleur candidat déjà évalué en entier (best = résumé du meilleur). Le classement n'en est pas changé : un modèle écarté
++// ainsi est de toute façon clairement derrière ; seul son nombre de matchs est réduit.
++export function earlyStopRule(best, { minN = 8 } = {}) {
++  return (matches) => {
++    if (!best || best.n < minN || matches.length < minN || matches.length % 2) return false;
++    const s = summarize(matches);
++    return s.ci[1] < best.ci[0] ? 'clairement derrière le meilleur' : false;
++  };
+ }
+ 
+ export function summarize(matches) {
+@@ -86,6 +98,6 @@ export function formatSummary(s, labels = ['Candidat', 'Adversaire']) {
+ // Classement de plusieurs candidats contre le même adversaire, mêmes conditions (même graine, même N). rows = [{ label, s: summary }]
+ export function formatRanking(rows, n) {
+   const gd = (r) => r.s.gf - r.s.ga, sorted = [...rows].sort((a, b) => b.s.score - a.s.score || gd(b) - gd(a)), top = sorted[0];
+-  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}`);
++  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}${r.early ? `  ⏹ arrêté à ${r.s.n}/${n} (${r.early})` : ''}`);
+   return [`Classement (N = ${n} matchs par candidat, mêmes graines)`, ...lines, '≈ 1er ? : intervalle compatible avec le premier, l’écart n’est pas démontré.'].join('\n');
+ }
 diff --git a/ai/model-panel.js b/ai/model-panel.js
 index ecd9aa4..a9c2af9 100644
 --- a/ai/model-panel.js
@@ -764,7 +843,7 @@ index 0ca7700..289b916 100644
    'Coins du ring : rayon (règlement : 0,12 à 0,15 m)': 'Cantos do ringue: raio (regulamento: 0,12 a 0,15 m)',
    'Caméra latérale : hauteur': 'Câmera lateral: altura', 'Caméra latérale : éloignement du ring': 'Câmera lateral: distância do ringue',
 diff --git a/index.html b/index.html
-index c37a908..7244d10 100644
+index c37a908..e459606 100644
 --- a/index.html
 +++ b/index.html
 @@ -5,7 +5,7 @@
@@ -782,10 +861,10 @@ index c37a908..7244d10 100644
  <script type="module" src="i18n.js"></script>
 -<script type="module" src="main.js?v=20261201-airec-v9"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
 \ No newline at end of file
-+<script type="module" src="main.js?v=20261206-exp-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
++<script type="module" src="main.js?v=20261206-exp-v2"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
 \ No newline at end of file
 diff --git a/main.js b/main.js
-index 28f8640..2eb5c41 100644
+index 28f8640..ce860c9 100644
 --- a/main.js
 +++ b/main.js
 @@ -59,7 +59,7 @@ centerOfMassY:{label:'Centre de gravité hauteur (− bas, + haut)',unit:'m',min
@@ -815,7 +894,7 @@ index 28f8640..2eb5c41 100644
  function holdPuck(){const b=hockeyPuck.body;b.setGravityScale(0,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true);b.setRotation({x:0,y:0,z:0,w:1},true);b.setTranslation({x:0,y:H.RULES.holdHeight*settings.unit,z:0},true)}
  function beginMatch(){match=H.createMatch({periodDuration:settings.periodDuration,winningScore:settings.winningScore,goalDelay:settings.goalResetDelay,resetPuck:!!settings.puckReset,arenaW,arenaL,goalWidth:settings.goalWidth,goalDepth:settings.goalDepth,wallH,unit:settings.unit,puckRadius:settings.hockeyPuckDiameter/2});holdPuck()}
  function onMatchEvent(e){const b=hockeyPuck.body;if(e.type==='puckReturn'){const t=b.translation();hockeyPuckReset={from:{x:t.x,y:t.y,z:t.z}};b.setGravityScale(0,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true)}else if(e.type==='faceoff'){hockeyPuckReset=null;for(const R of robots)resetRobot(R);holdPuck()}else if(e.type==='release'){if(hockeyPuckReset){hockeyPuckReset=null;b.setTranslation({x:0,y:H.RULES.holdHeight*settings.unit,z:0},true)}b.setGravityScale(1,true);b.wakeUp();b.setLinvel({x:0,y:0,z:0},true)}}
-@@ -274,7 +274,7 @@ function aiBlock(R,pads){const p=R.robot.translation(),l=R.robot.linvel(),{fx,fz
+@@ -274,19 +274,19 @@ function aiBlock(R,pads){const p=R.robot.translation(),l=R.robot.linvel(),{fx,fz
  function aiInputs(R,pads){const op=robots.find(O=>O.team!==R.team);return op?{self:aiBlock(R,pads),opp:aiBlock(op,pads),puck:aiPuck(),team:R.team,arena:HA}:null}
  function aiFrame(){const pads=padsList(),me=robots.find(R=>!isAI(R,pads));if(!me)return null;if(settings.teamSize===2){const ally=robots.find(R=>R!==me&&R.team===me.team),opps=robots.filter(R=>R.team!==me.team).sort((a,b)=>a.slot-b.slot);if(!ally||opps.length<2)return null;return{team:me.team,puck:aiPuck(),blocks:[me,ally,...opps.slice(0,2)].map(R=>aiBlock(R,pads)),extra:[match.score[me.team],match.score[1-me.team],match.overtime?0:match.clock]}}const op=robots.find(R=>R!==me);if(!op)return null;return{team:me.team,puck:aiPuck(),blocks:[aiBlock(me,pads),aiBlock(op,pads)]}}
  const aiMeta=()=>({teamSize:settings.teamSize,dagger:aiModel&&aiModel.seatModel?{model:aiModel.seatModel.id}:undefined,opponent:{kind:aiModel&&aiModel.oppModel?'model':'base',id:aiModel&&aiModel.oppModel?aiModel.oppModel.id:undefined,level:settings.aiLevel},recovery:!!(aiModel&&aiModel.recovery)});
@@ -824,9 +903,10 @@ index 28f8640..2eb5c41 100644
  const aiEvalEnv={get dt(){return world.timestep},
  check(){const pads=padsList();return !hockeyMode||settings.teamSize!==1||settings.solo?'Évaluation : hockey 1v1 uniquement.':robots.some(R=>!isAI(R,pads))?'Lance la partie avec 0 joueur humain (réglage « Joueurs humains »).':null},
  begin(){aiEvalRun=true},end(){aiEvalRun=false;acc=0;if(aiRandom){Math.random=aiRandom;aiRandom=null}},
-@@ -282,11 +282,11 @@ seed(n){aiRandom??=Math.random;let a=n>>>0;Math.random=()=>{a=(a+0x6D2B79F5)>>>0
+ seed(n){aiRandom??=Math.random;let a=n>>>0;Math.random=()=>{a=(a+0x6D2B79F5)>>>0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}},
  reset(focus,level){aiModel.setEvalTeam(focus);aiRecov.reset();for(const R of robots){R.level=aiModel.kind(R.team)==='base'?level:undefined;R.cmd={f:0,t:0};R.lastCmd={f:0,t:0};R.backT=0;R.stuckT=0;R.aiT=0;R.flipT=0;R.modelDriven=false;R.daggerModel=false;R.daggerQuiet=false}beginMatch();for(const R of robots)resetRobot(R);hockeyPuckReset=null},
- step(){updateVehicle();world.step();hockeyTick(world.timestep)},settle:()=>aiModel?aiModel.settle():Promise.resolve(),
+-step(){updateVehicle();world.step();hockeyTick(world.timestep)},settle:()=>aiModel?aiModel.settle():Promise.resolve(),
++step(){updateVehicle();world.step();if(match.phase==='countdown'||match.phase==='intermission')match.t=0;/* phases verrouillées, ignorées par les métriques : on les saute */hockeyTick(world.timestep)},settle:()=>aiModel?aiModel.settle():Promise.resolve(),
  state(){const pads=padsList();return{phase:match.phase,score:[...match.score],puck:aiPuck(),robots:robots.map(R=>({team:R.team,...aiBlock(R,pads),stuck:R.backT>0}))}}};
 -function aiRecTick(){if(!hockeyMode)return;if(aiRec===undefined){const en=AIREC.isEnabled(location.search,localStorage)&&!settings.solo&&(settings.teamSize===1||settings.teamSize===2),on=en&&settings.teamSize===1;aiRec=en?AIREC.mount(settings.teamSize===2?{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta,blocks:AIF.BLOCKS_2V2,extra:AIF.EXTRA_2V2}:{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta}):null;if(en&&!on)for(const k of['s1','s3','s4'])aiRec.sections[k].textContent='1v1 uniquement : en 2v2 seul l’enregistrement est disponible (② ).';if(on){aiModel=AIMODEL.mount({arena:HA,parent:aiRec.sections.s1,listParent:aiRec.sections.s4,ui:aiRec,getLevel:()=>settings.aiLevel,onChange:()=>aiRec.refresh(),onPlace:aiPlace});AIEVAL.mount({parent:aiRec.sections.s3,env:aiEvalEnv,model:aiModel,level:settings.aiLevel,arena:HA,unit:settings.unit})}}if(!aiRec||!aiRec.recording)return;if(!match||match.phase!=='play'){aiRec.pause(match?.phase==='ended');return}aiRec.tick(world.timestep,aiFrame)}
 +function aiRecTick(){if(!hockeyMode)return;if(aiRec===undefined){const en=AIREC.isEnabled(location.search,localStorage)&&!settings.solo&&(settings.teamSize===1||settings.teamSize===2),on=en&&settings.teamSize===1;aiRec=en?AIREC.mount(settings.teamSize===2?{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta,blocks:AIF.BLOCKS_2V2,extra:AIF.EXTRA_2V2}:{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta}):null;if(en&&!on)for(const k of['s1','s3','s4'])aiRec.sections[k].textContent='1v1 uniquement : en 2v2 seul l’enregistrement est disponible (② ).';if(on){aiModel=AIMODEL.mount({arena:HA,parent:aiRec.sections.s1,listParent:aiRec.sections.s4,ui:aiRec,getLevel:()=>settings.aiLevel,onChange:()=>aiRec.refresh(),onPlace:aiPlace,isPlaying:()=>!!match&&!H.isLocked(match)});AIEVAL.mount({parent:aiRec.sections.s3,env:aiEvalEnv,model:aiModel,level:settings.aiLevel,arena:HA,unit:settings.unit})}}if(!aiRec||!aiRec.recording)return;const ph=match?.phase;if(!match||!(ph==='play'||ph==='goal'||ph==='reset'||(ph==='countdown'&&!aiEvalRun))){aiRec.pause(ph==='ended');return}aiRec.tick(world.timestep,aiFrame)}
