@@ -11,6 +11,16 @@ s0 (`models/comparaison_avec/ctrl1v1_20261204-005620-s0.*`) et tous les anciens 
 
 Le témoin T sert à savoir si un gain de A vient de la pondération ou simplement du fine-tuning supplémentaire.
 
+## 0. Auditer et nettoyer les sessions AVANT d'entraîner
+
+```bash
+node training/audit_sessions.mjs $SESS            # repère les sessions suspectes (recul > 45 %, poussées à l'arrêt > 5 %, téléportations sans pause, trop courtes)
+node training/export_dataset.mjs $SESS --exclude <a.jsonl,b.jsonl> --drop-blocked -o dataset_propre.json
+```
+
+`--drop-blocked` retire les poussées franches (|f| > 0,5) pendant ≥ 0,5 s alors que le robot est à l'arrêt (contre un mur ou l'adversaire) : le robot ne bouge pas, donc la cible n'enseigne rien.
+Les anciennes sessions d'exercices contiennent des « téléportations sans pause » : c'est corrigé à l'enregistrement (`aiPlace` coupe le segment) ; la pondération les ignore déjà.
+
 ## 1. Entraîner A (et T)
 
 ```bash

@@ -8,9 +8,12 @@ const wi = args.indexOf('--dagger-weight'), daggerWeight = wi >= 0 ? +args.splic
 const ni = args.indexOf('--no-dagger'), skipDagger = ni >= 0; if (ni >= 0) args.splice(ni, 1);   // --no-dagger : mêmes sessions SANS les corrections (expérience contrôlée)
 const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.splice(ki, 1);   // --keep-neutral : désactive le nettoyage des corrections DAgger
 const si = args.indexOf('--smart-weights'), weighting = si >= 0; if (si >= 0) args.splice(si, 1);   // --smart-weights : pondération par contact / progression / inactivité (expérimental, ai/weighting.js)
+const xi = args.indexOf('--exclude'), excluded = xi >= 0 ? args.splice(xi, 2)[1].split(',') : [];   // --exclude a.jsonl,b.jsonl : sessions écartées (voir audit_sessions.mjs)
+const bi = args.indexOf('--drop-blocked'), dropBlocked = bi >= 0; if (bi >= 0) args.splice(bi, 1);   // --drop-blocked : retire les poussées franches alors que le robot est à l'arrêt
 const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
 if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
-const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting });
+files.splice(0, files.length, ...files.filter((f) => !excluded.includes(path.basename(f))));
+const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked });
 if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
 fs.writeFileSync(out, JSON.stringify(d));
 console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);
