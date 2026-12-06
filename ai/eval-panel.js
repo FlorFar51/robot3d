@@ -1,7 +1,7 @@
 // Section ③ « Évaluer » : N matchs automatisés, candidat (A) contre adversaire (B), côtés alternés, mêmes graines pour tous les candidats.
 // A et B = IA de base ou n'importe quel modèle (nouveau modèle contre modèle de référence, contrôle IA de base contre IA de base...).
 import { withRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
-import { runEvaluation, formatSummary, formatRanking } from './evaluate.js';
+import { earlyStopRule, runEvaluation, formatSummary, formatRanking } from './evaluate.js';
 import { idbBackend, download } from './store.js';
 
 const yieldUI = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });   // non bridé en onglet masqué
@@ -13,7 +13,8 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
     <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
     <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
     <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div>
-    <label class="hint"><input data-rk type="checkbox"> Classement : ajouter aussi chaque modèle avec la règle de secours (variantes « + secours », expérimental)</label><div data-p></div>
+    <label class="hint"><input data-rk type="checkbox"> Classement : ajouter aussi chaque modèle avec la règle de secours (variantes « + secours », expérimental)</label>
+    <label class="hint"><input data-es type="checkbox" checked> Classement : arrêt anticipé (écarte un modèle dès qu’il est clairement derrière le meilleur, après ≥ 8 matchs)</label><div data-p></div>
     <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
   parent.appendChild(el);
   const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
@@ -36,9 +37,9 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
     try {
       for (const [i, id] of cands.entries()) {
         if (stop) break; await model.prepareEval(id, b);
-        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
+        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, shouldStop: (ms) => ($('[data-es]').checked ? earlyStopRule(rows.filter((r) => !r.early).sort((x, y) => y.s.score - x.s.score)[0]?.s)(ms) : false), onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
         if (!rep.n || stop) break;
-        const la = model.label(id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
+        const la = model.label(id), lb = model.label(b); rows.push({ label: la, s: rep.summary, early: rep.early });
         Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
         await db.put({ id: `e_${Date.now().toString(36)}${i}`, created: rep.created, label: rep.label, W: rep.summary.W, D: rep.summary.D, L: rep.summary.L, score: rep.summary.score, n: rep.summary.n }, rep);
       }

@@ -10,9 +10,9 @@ export function wilson(p, n, z = 1.96) {
 // env : { dt, check()->string|null, begin(), end(), reset(modelTeam, level), step(), settle()->Promise, state() }
 // Candidat (A = « focus ») contre adversaire (B), côtés alternés à chaque match. Le choix de A/B (IA de base ou modèle) est fait avant, dans l'env.
 // Mêmes graines pour tous les candidats : le bruit de l'IA de base est identique d'un candidat à l'autre (match i = graine seed+i).
-export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, unit = 1, maxSimSeconds = 1500, yieldUI = async () => {}, onProgress = () => {}, cancelled = () => false, now = () => performance.now() }) {
+export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, unit = 1, maxSimSeconds = 1500, yieldUI = async () => {}, onProgress = () => {}, cancelled = () => false, shouldStop = () => false, now = () => performance.now() }) {
   const err = env.check(); if (err) throw new Error(err);
-  const matches = []; let params = null; env.begin();
+  const matches = []; let params = null, early = null; env.begin();
   try {
     for (let i = 0; i < n && !cancelled(); i++) {
       const focus = i % 2;
@@ -26,9 +26,21 @@ export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, un
       if (cancelled()) break;
       matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result() });
       onProgress(matches.length, n);
+      early = shouldStop(matches) || null; if (early) break;   // arrêt anticipé (voir earlyStopRule)
     }
   } finally { env.end(); }
-  return { level, seed, n: matches.length, params: { ...params, unit, arenaL, dt: env.dt }, matches, summary: summarize(matches) };
+  return { level, seed, n: matches.length, params: { ...params, unit, arenaL, dt: env.dt }, matches, early, summary: summarize(matches) };
+}
+
+// Arrêt anticipé d'un candidat : après au moins minN matchs (nombre PAIR : côtés équilibrés), on s'arrête si le HAUT de son intervalle de confiance
+// est sous le BAS de celui du meilleur candidat déjà évalué en entier (best = résumé du meilleur). Le classement n'en est pas changé : un modèle écarté
+// ainsi est de toute façon clairement derrière ; seul son nombre de matchs est réduit.
+export function earlyStopRule(best, { minN = 8 } = {}) {
+  return (matches) => {
+    if (!best || best.n < minN || matches.length < minN || matches.length % 2) return false;
+    const s = summarize(matches);
+    return s.ci[1] < best.ci[0] ? 'clairement derrière le meilleur' : false;
+  };
 }
 
 export function summarize(matches) {
@@ -86,6 +98,6 @@ export function formatSummary(s, labels = ['Candidat', 'Adversaire']) {
 // Classement de plusieurs candidats contre le même adversaire, mêmes conditions (même graine, même N). rows = [{ label, s: summary }]
 export function formatRanking(rows, n) {
   const gd = (r) => r.s.gf - r.s.ga, sorted = [...rows].sort((a, b) => b.s.score - a.s.score || gd(b) - gd(a)), top = sorted[0];
-  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}`);
+  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}${r.early ? `  ⏹ arrêté à ${r.s.n}/${n} (${r.early})` : ''}`);
   return [`Classement (N = ${n} matchs par candidat, mêmes graines)`, ...lines, '≈ 1er ? : intervalle compatible avec le premier, l’écart n’est pas démontré.'].join('\n');
 }
