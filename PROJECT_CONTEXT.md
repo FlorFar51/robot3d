@@ -313,3 +313,9 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 ## 06/12/2026 — Enregistrement et évaluation
 - **Enregistreur** (`aiRecTick`) : enregistre aussi pendant les phases `goal` et `reset` (robots libres, ils se replacent) et pendant le compte à rebours de début de match ; seuls `intermission` et `ended` mettent en pause (nouveau `seg`). Pendant un enregistrement, `hockeyCmd` ne verrouille plus les commandes du compte à rebours, pour piloter/reprendre la main en DAgger dès le début (hors évaluation).
 - **Évaluation** : `loop()` ne fait plus ni `sync()`, ni caméra, ni rendu tant que `aiEvalRun` est vrai ; cession à l'UI toutes les 40 ms au lieu de 12 ms.
+
+## 06/12/2026 — Expériences pondération + règle de secours (A/B/C)
+- `ai/weighting.js` : poids par ligne (`rowWeights`) à partir du FUTUR (contact dans la seconde, progression du palet vers le but adverse après contact, pénalité si le palet recule) ; réduit les lignes réellement inactives / en recherche inefficace, sauf défense, réorientation, anticipation. Fenêtres coupées aux changements de segment et aux téléportations (exercice « Placer »). Activé par `buildDataset(..., { weighting: true })` / `export_dataset.mjs --smart-weights` ; `X`/`Y` inchangés ; métadonnées dans `dataset.weighting`.
+- `ai/rescue.js` : règle de secours (inactivité réelle > 1 s, palet atteignable, pivoter puis avancer derrière le palet, retour au réseau au contact ou en mouvement aligné, délai max 3 s + repos 1,5 s). Variante d'un modèle = id `<modèle>+secours` (aucun fichier de modèle modifié) ; choix dans les listes « Mon robot / Adversaire / Évaluer », classement avec case dédiée.
+- `aiPlace` coupe maintenant le segment d'enregistrement (le placement téléporte robot et palet).
+- Commandes et protocole : `training/EXPERIENCES.md`.
