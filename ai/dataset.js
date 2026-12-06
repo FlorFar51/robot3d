@@ -3,6 +3,7 @@
 import { rowToFrame, egoFeatures, FEATURE_NAMES } from './features.js';
 import { parseJSONL } from './recorder.js';
 import { rowWeights, normalizeMean } from './weighting.js';
+import { baseCommand, REF_DEFAULTS } from './baseref.js';
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
@@ -34,8 +35,9 @@ export function dropBlockedRuns(items) {
   return items;
 }
 
-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false } = {}) {
-  const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false, ref = false } = {}) {
+  const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], src: [], sessions: [], skipped: [] };   // src : 'h' = démonstration humaine, 'r' = état du modèle étiqueté par l'IA de base (option ref)
+  const rf = ref ? { ...REF_DEFAULTS, ...(ref === true ? {} : ref) } : null; if (rf) d.ref = { version: 1, ...rf };
   texts.forEach((txt, k) => {
     const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
     if (header.mode !== '1v1' || header.schema !== 1) return d.skipped.push({ name, reason: 'mode/schema' });
@@ -46,11 +48,12 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
     const wopt = weighting ? (weighting === true ? {} : weighting) : null, frames = wopt ? rows.map((r) => { const f = rowToFrame(r, 2); return { seg: f.seg, puck: f.puck, self: f.blocks[0] }; }) : null;
     const mw = wopt ? rowWeights(frames, { team: header.team, arena: d.arena, hz: header.hz, ...wopt }) : null;
     if (mw && !d.weighting) d.weighting = { version: 1, ...mw.params };
-    let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
+    let prev = null, last = -2, run = -1; const items = [], refItems = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
     rows.forEach((row, idx) => {
       const f = rowToFrame(row, 2), [me, op] = f.blocks;
       const p = prev && prev.seg === f.seg ? prev : { f: 0, t: 0 };
       prev = { seg: f.seg, f: me.f, t: me.t };
+      if (rf && me.ctl === 2 && (rf.mode === 'all' || Math.hypot(me.vx, me.vz) < rf.slowSpeed * (d.arena.unit || 1))) refItems.push({ x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: baseCommand({ self: me, puck: f.puck, arena: d.arena, team: header.team, level: rf.level }).map(r5) });
       if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
       if (last !== idx - 1) run++; last = idx;
       items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1, bl: Math.hypot(me.vx, me.vz) < BLOCK_SPEED * (d.arena.unit || 1) && Math.abs(me.f) > 0.5, idx });
@@ -58,9 +61,10 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
     if (dropBlocked) dropBlockedRuns(items);
     const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
     const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;   // moyenne 1 par session : le poids ×daggerWeight de la session est conservé
-    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); });
+    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); d.src.push('h'); });
+    for (const i of refItems) { d.X.push(i.x); d.Y.push(i.y); d.w.push(rf.weight); d.sid.push(d.sessions.length); d.src.push('r'); }   // états sans démonstration : l'IA de base sert de référence, à poids faible
     const ws = mult ? { min: +Math.min(...mult).toFixed(2), max: +Math.max(...mult).toFixed(2), boosted: mult.filter((v) => v > 1.25).length, reduced: mult.filter((v) => v < 0.8).length, ...mw.info } : undefined;
-    d.sessions.push({ weights: ws, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
+    d.sessions.push({ weights: ws, refRows: refItems.length, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
   });
   return d;
 }
