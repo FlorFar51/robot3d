@@ -1,5 +1,5 @@
 diff --git a/PROJECT_CONTEXT.md b/PROJECT_CONTEXT.md
-index 2cef421..6083e9f 100644
+index 2cef421..782581b 100644
 --- a/PROJECT_CONTEXT.md
 +++ b/PROJECT_CONTEXT.md
 @@ -1,6 +1,6 @@
@@ -10,7 +10,7 @@ index 2cef421..6083e9f 100644
  
  ## 1. Architecture
  
-@@ -304,3 +304,18 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
+@@ -304,3 +304,21 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
  - Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
  - NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
  - Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
@@ -29,6 +29,41 @@ index 2cef421..6083e9f 100644
 +- `ai/rescue.js` : règle de secours (inactivité réelle > 1 s, palet atteignable, pivoter puis avancer derrière le palet, retour au réseau au contact ou en mouvement aligné, délai max 3 s + repos 1,5 s). Variante d'un modèle = id `<modèle>+secours` (aucun fichier de modèle modifié) ; choix dans les listes « Mon robot / Adversaire / Évaluer », classement avec case dédiée.
 +- `aiPlace` coupe maintenant le segment d'enregistrement (le placement téléporte robot et palet).
 +- Commandes et protocole : `training/EXPERIENCES.md`.
++
++## 06/12/2026 — Audit des sessions
++- `training/audit_sessions.mjs` (+ `export_dataset.mjs --exclude … --drop-blocked`, `buildDataset({ dropBlocked })`) : sessions 22-46-15 et 22-51-52 écartées (recul 48-53 %, 7-11 % de poussées à l'arrêt, 2-4× plus éloignées de s0) ; s51 (dagger6) les avait intégrées (accord de signe de f en validation 0,899 contre 0,935 pour s30-s34).
+diff --git a/ai/audit.test.js b/ai/audit.test.js
+new file mode 100644
+index 0000000..aff05c8
+--- /dev/null
++++ b/ai/audit.test.js
+@@ -0,0 +1,26 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { buildDataset } from './dataset.js';
++import { createRecorder } from './recorder.js';
++import { auditSession } from '../training/audit_sessions.mjs';
++
++const arena = { width: 1.65, length: 3.3, unit: 0.1 }, blk = (o = {}) => ({ x: 0, z: 1, fx: 0, fz: -1, vx: 0, vz: 0, w: 0, f: 0, t: 0, ctl: 0, ...o });
++// 20 lignes où le pilote pousse à fond alors que le robot est à l'arrêt, puis 20 lignes normales (robot en mouvement)
++const session = (blocked, moving = 20, back = false) => {
++  const r = createRecorder({ hz: 30 }); r.start({ team: 0, arena, hz: 30 });
++  for (let i = 0; i < blocked + moving; i++) { const stuck = i < blocked; r.tick(1 / 30, () => ({ team: 0, puck: { x: 0.2, z: -1, vx: 0, vz: 0 }, blocks: [blk({ f: back ? 1 : -1, vz: stuck ? 0 : -0.5 }), blk({ x: 0.5, z: -1, ctl: 1 })] })); }
++  return r.toJSONL();
++};
++
++test('dropBlocked retire les longues poussées à l’arrêt, garde les courtes et les lignes en mouvement', () => {
++  assert.equal(buildDataset([session(20)]).X.length, 40);
++  assert.equal(buildDataset([session(20)], [], { dropBlocked: true }).X.length, 20);
++  assert.equal(buildDataset([session(8)], [], { dropBlocked: true }).X.length, 28, 'moins de 0,5 s : conservé');
++});
++
++test('audit : signale les poussées à l’arrêt, le recul excessif et les sessions trop courtes', () => {
++  const a = auditSession(session(20, 400), 'a'); assert.ok(a.flags.length === 0 || a.blocked < 0.05, JSON.stringify(a.flags));
++  const b = auditSession(session(200, 100), 'b'); assert.ok(b.flags.some((f) => /arrêt/.test(f)), JSON.stringify(b.flags));
++  const c = auditSession(session(0, 400, true), 'c'); assert.ok(c.flags.some((f) => /recul/.test(f)));
++  assert.ok(auditSession(session(0, 40), 'd').flags.includes('trop courte'));
++});
 diff --git a/ai/dagger.test.js b/ai/dagger.test.js
 index 35f3134..c02c50e 100644
 --- a/ai/dagger.test.js
@@ -62,7 +97,7 @@ index 35f3134..c02c50e 100644
    const a = { width: 6, length: 10, team: 0 };
    for (const k of Object.keys(SCENARIOS)) for (let i = 0; i < 50; i++) {
 diff --git a/ai/dataset.js b/ai/dataset.js
-index b9ffdd5..14d44a1 100644
+index b9ffdd5..1df6565 100644
 --- a/ai/dataset.js
 +++ b/ai/dataset.js
 @@ -2,6 +2,7 @@
@@ -73,16 +108,27 @@ index b9ffdd5..14d44a1 100644
  
  const r5 = (v) => Math.round(v * 1e5) / 1e5;
  
-@@ -22,7 +23,7 @@ function trimNeutral(items, pad) {
+@@ -22,7 +23,18 @@ function trimNeutral(items, pad) {
    return items.filter((_, i) => keep[i]);
  }
  
 -export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false } = {}) {
-+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false } = {}) {
++// Lignes « poussée contre un obstacle » : le robot est à l'arrêt (< 0,3 × unit/s) alors que le pilote donne un appui franc (|f| > 0,5) pendant au moins 0,5 s.
++// Ces cibles n'apprennent rien d'utile (le robot ne bouge pas) et pèsent lourd dans les sessions de reprise de blocage. Option `dropBlocked`.
++export const BLOCK_SPEED = 0.3, BLOCK_MIN_ROWS = 15;
++export function dropBlockedRuns(items) {
++  for (let a = 0; a < items.length;) {
++    let b = a; while (b + 1 < items.length && items[b + 1].bl === items[a].bl && items[b + 1].idx === items[b].idx + 1) b++;
++    if (items[a].bl && b - a + 1 >= BLOCK_MIN_ROWS) items.splice(a, b - a + 1); else a = b + 1;
++  }
++  return items;
++}
++
++export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false } = {}) {
    const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
    texts.forEach((txt, k) => {
      const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
-@@ -30,6 +31,10 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
+@@ -30,6 +42,10 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
      if (skipDagger && header.dagger) return d.skipped.push({ name, reason: 'corrections DAgger exclues (--no-dagger)' });
      if (!d.arena) { d.arena = { width: a.width, length: a.length, unit: a.unit || 1 }; d.hz = header.hz; }
      if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
@@ -93,13 +139,14 @@ index b9ffdd5..14d44a1 100644
      let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
      rows.forEach((row, idx) => {
        const f = rowToFrame(row, 2), [me, op] = f.blocks;
-@@ -37,11 +42,13 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
+@@ -37,11 +53,14 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
        prev = { seg: f.seg, f: me.f, t: me.t };
        if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
        if (last !== idx - 1) run++; last = idx;
 -      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t] });
-+      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1 });
++      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1, bl: Math.hypot(me.vx, me.vz) < BLOCK_SPEED * (d.arena.unit || 1) && Math.abs(me.f) > 0.5, idx });
      });
++    if (dropBlocked) dropBlockedRuns(items);
      const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
 -    for (const i of kept) { d.X.push(i.x); d.Y.push(i.y); d.w.push(wt); d.sid.push(d.sessions.length); }
 -    d.sessions.push({ name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
@@ -738,10 +785,10 @@ index 28f8640..2eb5c41 100644
  addEventListener('gamepadconnected',()=>renderDevices(true));addEventListener('gamepaddisconnected',()=>renderDevices(true));
 diff --git a/training/EXPERIENCES.md b/training/EXPERIENCES.md
 new file mode 100644
-index 0000000..2a42eb7
+index 0000000..29102a2
 --- /dev/null
 +++ b/training/EXPERIENCES.md
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,64 @@
 +# Expériences A / B / C (pondération et règle de secours) — expérimental
 +
 +s0 (`models/comparaison_avec/ctrl1v1_20261204-005620-s0.*`) et tous les anciens modèles ne sont jamais modifiés : les nouveaux modèles sont écrits dans `models/experimental/` avec un nom horodaté.
@@ -754,6 +801,16 @@ index 0000000..2a42eb7
 +| (témoin T) | même fine-tuning SANS pondération | désactivée |
 +
 +Le témoin T sert à savoir si un gain de A vient de la pondération ou simplement du fine-tuning supplémentaire.
++
++## 0. Auditer et nettoyer les sessions AVANT d'entraîner
++
++```bash
++node training/audit_sessions.mjs $SESS            # repère les sessions suspectes (recul > 45 %, poussées à l'arrêt > 5 %, téléportations sans pause, trop courtes)
++node training/export_dataset.mjs $SESS --exclude <a.jsonl,b.jsonl> --drop-blocked -o dataset_propre.json
++```
++
++`--drop-blocked` retire les poussées franches (|f| > 0,5) pendant ≥ 0,5 s alors que le robot est à l'arrêt (contre un mur ou l'adversaire) : le robot ne bouge pas, donc la cible n'enseigne rien.
++Les anciennes sessions d'exercices contiennent des « téléportations sans pause » : c'est corrigé à l'enregistrement (`aiPlace` coupe le segment) ; la pondération les ignore déjà.
 +
 +## 1. Entraîner A (et T)
 +
@@ -796,19 +853,65 @@ index 0000000..2a42eb7
 +
 +`ai/weighting.js` → `WEIGHT_DEFAULTS` (fenêtres, boosts, `idleWeight`, `searchWeight`, bornes `floor`/`cap`).
 +`ai/rescue.js` → `RESCUE_DEFAULTS` (`idleAfter` = 1 s, seuils de vitesse, `maxHold`, `cool`).
+diff --git a/training/audit_sessions.mjs b/training/audit_sessions.mjs
+new file mode 100644
+index 0000000..e2c3bc0
+--- /dev/null
++++ b/training/audit_sessions.mjs
+@@ -0,0 +1,37 @@
++// Audit des sessions .jsonl avant entraînement : repère les sessions qui risquent de fausser un fine-tuning.
++// Usage : node training/audit_sessions.mjs <dossier | fichiers.jsonl> ...    (affiche aussi la liste à passer à export_dataset.mjs --exclude)
++import fs from 'node:fs';
++import path from 'node:path';
++import { parseJSONL } from '../ai/recorder.js';
++import { rowToFrame } from '../ai/features.js';
++import { BLOCK_SPEED, BLOCK_MIN_ROWS } from '../ai/dataset.js';
++
++export const LIMITS = { backMax: 0.45, blockedMax: 0.05, minHuman: 300, jumpR: 3.5 };
++export function auditSession(text, name = '') {
++  const { header: h, rows } = parseJSONL(text), U = h.arena?.unit || 1, F = rows.map((r) => rowToFrame(r, 2));
++  let hum = 0, mod = 0, back = 0, blocked = 0, jumps = 0, sat = 0, run = 0, prev = null;
++  F.forEach((f, i) => {
++    const m = f.blocks[0];
++    if (prev && prev.seg === f.seg && (Math.hypot(f.puck.x - prev.puck.x, f.puck.z - prev.puck.z) > LIMITS.jumpR * U || Math.hypot(m.x - prev.blocks[0].x, m.z - prev.blocks[0].z) > LIMITS.jumpR * U)) jumps++;   // téléportation sans pause (anciens « Placer »)
++    prev = f; if (m.ctl === 2) mod++;
++    if (m.ctl !== 0) { run = 0; return; }
++    hum++; if (m.f > 0.15) back++; if (Math.abs(m.f) > 0.98) sat++;
++    if (Math.hypot(m.vx, m.vz) < BLOCK_SPEED * U && Math.abs(m.f) > 0.5) { run++; if (run === BLOCK_MIN_ROWS) blocked += BLOCK_MIN_ROWS; else if (run > BLOCK_MIN_ROWS) blocked++; } else run = 0;
++  });
++  const r = { name, dagger: !!h.dagger, rows: rows.length, hum, mod, back: hum ? back / hum : 0, blocked: hum ? blocked / hum : 0, sat: hum ? sat / hum : 0, jumps, flags: [] };
++  if (hum < LIMITS.minHuman) r.flags.push('trop courte');
++  if (r.back > LIMITS.backMax) r.flags.push(`recul ${Math.round(100 * r.back)} %`);
++  if (r.blocked > LIMITS.blockedMax) r.flags.push(`poussées à l'arrêt ${Math.round(100 * r.blocked)} %`);
++  if (jumps) r.flags.push(`${jumps} téléportation(s) sans pause`);
++  return r;
++}
++
++if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
++  const args = process.argv.slice(2), walk = (a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).flatMap((f) => walk(path.join(a, f))) : a.endsWith('.jsonl') ? [a] : []), files = args.flatMap(walk).sort((x, y) => path.basename(x).localeCompare(path.basename(y)));
++  if (!files.length) { console.error('Usage : node training/audit_sessions.mjs <dossier | fichiers.jsonl> ...'); process.exit(1); }
++  const res = files.map((f) => auditSession(fs.readFileSync(f, 'utf8'), path.basename(f))), pc = (v) => `${Math.round(100 * v)}`.padStart(3) + ' %';
++  for (const r of res) console.log(`${r.name.slice(0, 44).padEnd(44)} ${r.dagger ? 'DAgger' : 'démo  '} humain ${String(r.hum).padStart(5)} modèle ${String(r.mod).padStart(5)} · recul ${pc(r.back)} · à l'arrêt ${pc(r.blocked)}${r.flags.length ? '  ⚠ ' + r.flags.join(', ') : ''}`);
++  const bad = res.filter((r) => r.flags.some((x) => !/téléportation/.test(x)));
++  console.log(`\n${bad.length} session(s) suspecte(s) : ${bad.map((r) => r.name).join(', ') || 'aucune'}`);
++  if (bad.length) console.log(`Pour les exclure : node training/export_dataset.mjs <dossier> --exclude ${bad.map((r) => r.name).join(',')} --drop-blocked -o dataset_propre.json`);
++}
 diff --git a/training/export_dataset.mjs b/training/export_dataset.mjs
-index ce5f8af..89b0579 100644
+index ce5f8af..3302930 100644
 --- a/training/export_dataset.mjs
 +++ b/training/export_dataset.mjs
-@@ -7,12 +7,14 @@ const args = process.argv.slice(2), oi = args.indexOf('-o'), out = oi >= 0 ? arg
+@@ -7,12 +7,17 @@ const args = process.argv.slice(2), oi = args.indexOf('-o'), out = oi >= 0 ? arg
  const wi = args.indexOf('--dagger-weight'), daggerWeight = wi >= 0 ? +args.splice(wi, 2)[1] : 2;
  const ni = args.indexOf('--no-dagger'), skipDagger = ni >= 0; if (ni >= 0) args.splice(ni, 1);   // --no-dagger : mêmes sessions SANS les corrections (expérience contrôlée)
  const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.splice(ki, 1);   // --keep-neutral : désactive le nettoyage des corrections DAgger
 +const si = args.indexOf('--smart-weights'), weighting = si >= 0; if (si >= 0) args.splice(si, 1);   // --smart-weights : pondération par contact / progression / inactivité (expérimental, ai/weighting.js)
++const xi = args.indexOf('--exclude'), excluded = xi >= 0 ? args.splice(xi, 2)[1].split(',') : [];   // --exclude a.jsonl,b.jsonl : sessions écartées (voir audit_sessions.mjs)
++const bi = args.indexOf('--drop-blocked'), dropBlocked = bi >= 0; if (bi >= 0) args.splice(bi, 1);   // --drop-blocked : retire les poussées franches alors que le robot est à l'arrêt
  const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
  if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
 -const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger });
-+const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting });
++files.splice(0, files.length, ...files.filter((f) => !excluded.includes(path.basename(f))));
++const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked });
  if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
  fs.writeFileSync(out, JSON.stringify(d));
  console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);
