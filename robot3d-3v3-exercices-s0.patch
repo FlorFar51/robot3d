@@ -1,5 +1,5 @@
 diff --git a/PROJECT_CONTEXT.md b/PROJECT_CONTEXT.md
-index 2cef421..208156e 100644
+index 2cef421..6083e9f 100644
 --- a/PROJECT_CONTEXT.md
 +++ b/PROJECT_CONTEXT.md
 @@ -1,6 +1,6 @@
@@ -10,7 +10,7 @@ index 2cef421..208156e 100644
  
  ## 1. Architecture
  
-@@ -304,3 +304,12 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
+@@ -304,3 +304,18 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
  - Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
  - NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
  - Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
@@ -23,6 +23,12 @@ index 2cef421..208156e 100644
 +## 06/12/2026 — Enregistrement et évaluation
 +- **Enregistreur** (`aiRecTick`) : enregistre aussi pendant les phases `goal` et `reset` (robots libres, ils se replacent) et pendant le compte à rebours de début de match ; seuls `intermission` et `ended` mettent en pause (nouveau `seg`). Pendant un enregistrement, `hockeyCmd` ne verrouille plus les commandes du compte à rebours, pour piloter/reprendre la main en DAgger dès le début (hors évaluation).
 +- **Évaluation** : `loop()` ne fait plus ni `sync()`, ni caméra, ni rendu tant que `aiEvalRun` est vrai ; cession à l'UI toutes les 40 ms au lieu de 12 ms.
++
++## 06/12/2026 — Expériences pondération + règle de secours (A/B/C)
++- `ai/weighting.js` : poids par ligne (`rowWeights`) à partir du FUTUR (contact dans la seconde, progression du palet vers le but adverse après contact, pénalité si le palet recule) ; réduit les lignes réellement inactives / en recherche inefficace, sauf défense, réorientation, anticipation. Fenêtres coupées aux changements de segment et aux téléportations (exercice « Placer »). Activé par `buildDataset(..., { weighting: true })` / `export_dataset.mjs --smart-weights` ; `X`/`Y` inchangés ; métadonnées dans `dataset.weighting`.
++- `ai/rescue.js` : règle de secours (inactivité réelle > 1 s, palet atteignable, pivoter puis avancer derrière le palet, retour au réseau au contact ou en mouvement aligné, délai max 3 s + repos 1,5 s). Variante d'un modèle = id `<modèle>+secours` (aucun fichier de modèle modifié) ; choix dans les listes « Mon robot / Adversaire / Évaluer », classement avec case dédiée.
++- `aiPlace` coupe maintenant le segment d'enregistrement (le placement téléporte robot et palet).
++- Commandes et protocole : `training/EXPERIENCES.md`.
 diff --git a/ai/dagger.test.js b/ai/dagger.test.js
 index 35f3134..c02c50e 100644
 --- a/ai/dagger.test.js
@@ -55,19 +61,111 @@ index 35f3134..c02c50e 100644
  test('exercices : positions dans l’arène, robot réellement collé au mur / face au mur', () => {
    const a = { width: 6, length: 10, team: 0 };
    for (const k of Object.keys(SCENARIOS)) for (let i = 0; i < 50; i++) {
+diff --git a/ai/dataset.js b/ai/dataset.js
+index b9ffdd5..14d44a1 100644
+--- a/ai/dataset.js
++++ b/ai/dataset.js
+@@ -2,6 +2,7 @@
+ // Anti-fuite : la commande « précédente » en entrée = commande de la ligne précédente du même segment (0 au début), jamais la cible de la ligne.
+ import { rowToFrame, egoFeatures, FEATURE_NAMES } from './features.js';
+ import { parseJSONL } from './recorder.js';
++import { rowWeights, normalizeMean } from './weighting.js';
+ 
+ const r5 = (v) => Math.round(v * 1e5) / 1e5;
+ 
+@@ -22,7 +23,7 @@ function trimNeutral(items, pad) {
+   return items.filter((_, i) => keep[i]);
+ }
+ 
+-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false } = {}) {
++export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false } = {}) {
+   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
+   texts.forEach((txt, k) => {
+     const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
+@@ -30,6 +31,10 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
+     if (skipDagger && header.dagger) return d.skipped.push({ name, reason: 'corrections DAgger exclues (--no-dagger)' });
+     if (!d.arena) { d.arena = { width: a.width, length: a.length, unit: a.unit || 1 }; d.hz = header.hz; }
+     if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
++    // Pondération optionnelle (futur autorisé pour le POIDS seulement ; X est calculé comme avant, sans le futur).
++    const wopt = weighting ? (weighting === true ? {} : weighting) : null, frames = wopt ? rows.map((r) => { const f = rowToFrame(r, 2); return { seg: f.seg, puck: f.puck, self: f.blocks[0] }; }) : null;
++    const mw = wopt ? rowWeights(frames, { team: header.team, arena: d.arena, hz: header.hz, ...wopt }) : null;
++    if (mw && !d.weighting) d.weighting = { version: 1, ...mw.params };
+     let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
+     rows.forEach((row, idx) => {
+       const f = rowToFrame(row, 2), [me, op] = f.blocks;
+@@ -37,11 +42,13 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
+       prev = { seg: f.seg, f: me.f, t: me.t };
+       if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
+       if (last !== idx - 1) run++; last = idx;
+-      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t] });
++      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1 });
+     });
+     const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
+-    for (const i of kept) { d.X.push(i.x); d.Y.push(i.y); d.w.push(wt); d.sid.push(d.sessions.length); }
+-    d.sessions.push({ name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
++    const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;   // moyenne 1 par session : le poids ×daggerWeight de la session est conservé
++    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); });
++    const ws = mult ? { min: +Math.min(...mult).toFixed(2), max: +Math.max(...mult).toFixed(2), boosted: mult.filter((v) => v > 1.25).length, reduced: mult.filter((v) => v < 0.8).length, ...mw.info } : undefined;
++    d.sessions.push({ weights: ws, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
+   });
+   return d;
+ }
 diff --git a/ai/eval-panel.js b/ai/eval-panel.js
-index b39a87f..12a7f99 100644
+index b39a87f..578de8d 100644
 --- a/ai/eval-panel.js
 +++ b/ai/eval-panel.js
-@@ -21,7 +21,7 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
-     const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(model.label(m.id))}</option>`).join('');
+@@ -1,5 +1,6 @@
+ // Section ③ « Évaluer » : N matchs automatisés, candidat (A) contre adversaire (B), côtés alternés, mêmes graines pour tous les candidats.
+ // A et B = IA de base ou n'importe quel modèle (nouveau modèle contre modèle de référence, contrôle IA de base contre IA de base...).
++import { withRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
+ import { runEvaluation, formatSummary, formatRanking } from './evaluate.js';
+ import { idbBackend, download } from './store.js';
+ 
+@@ -11,33 +12,34 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
+   el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
+     <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
+     <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
+-    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div><div data-p></div>
++    <div class="row"><button data-go>▶ Lancer</button><button data-rank title="Chaque modèle coché en ④ joue N matchs contre l’adversaire B">Classer les modèles cochés</button><button data-h>Historique</button></div>
++    <label class="hint"><input data-rk type="checkbox"> Classement : ajouter aussi chaque modèle avec la règle de secours (variantes « + secours », expérimental)</label><div data-p></div>
+     <pre data-r style="margin:4px 0 0;font:11px ui-monospace,monospace;white-space:pre;overflow:auto;max-height:260px" hidden></pre><ul data-hist hidden></ul>`;
+   parent.appendChild(el);
+   const $ = (s) => el.querySelector(s), go = $('[data-go]'), pr = $('[data-p]'), out = $('[data-r]'), hist = $('[data-hist]'), selA = $('[data-a]'), selB = $('[data-b]');
+   let busy = false, stop = false;
+ 
+   model.subscribe((ms) => {
+-    const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(model.label(m.id))}</option>`).join('');
++    const a = selA.value, b = selB.value, opts = '<option value="">IA de base</option>' + ms.flatMap((m) => [m.id, m.id + RESCUE_SUFFIX]).map((id) => `<option value="${esc(id)}">🤖 ${esc(model.label(id))}</option>`).join('');
      selA.innerHTML = selB.innerHTML = opts;
-     selA.value = ms.some((m) => m.id === a) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
+-    selA.value = ms.some((m) => m.id === a) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
 -    selB.value = ms.some((m) => m.id === b) ? b : '';
-+    selB.value = ms.some((m) => m.id === b) ? b : (ms.find((m) => m.ref) || {}).id || '';   // adversaire par défaut = modèle ★ (s0), sinon IA de base
++    selA.value = a && ms.some((m) => m.id === baseId(a)) ? a : (ms.find((m) => !m.ref) || ms[0] || {}).id || '';
++    selB.value = b && ms.some((m) => m.id === baseId(b)) ? b : (ms.find((m) => m.ref) || {}).id || '';   // adversaire par défaut = modèle ★ (s0), sinon IA de base
    });
    async function renderHist() {
      const l = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
+     hist.innerHTML = l.map((m) => `<li><span>${m.created.slice(5, 16).replace('T', ' ')} · ${esc(m.label)} · ${m.W}-${m.D}-${m.L} · ${Math.round(m.score * 100)} % (N=${m.n})</span><span><button data-x="${m.id}">Exporter</button> <button data-d="${m.id}">✕</button></span></li>`).join('') || '<li>Aucune évaluation</li>';
+   }
+   async function ranking() {   // chaque modèle (≠ B) contre B, mêmes N / niveau / graine : le critère de choix est le résultat en match, pas l'erreur de validation
+-    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, cands = model.models.filter((m) => m.id !== b && m.inc !== false), rows = [];
++    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, bases = model.models.filter((m) => m.inc !== false).map((m) => m.id), cands = ($('[data-rk]').checked ? bases.flatMap((id) => [id, withRescue(id)]) : bases).filter((id) => id !== b), rows = [];
+     if (!cands.length) { pr.textContent = 'Aucun modèle coché à classer (cases en ④).'; return; }
+     busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
+     try {
+-      for (const [i, m] of cands.entries()) {
+-        if (stop) break; await model.prepareEval(m.id, b);
+-        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(m.id)} · match ${k}/${t}`; } });
++      for (const [i, id] of cands.entries()) {
++        if (stop) break; await model.prepareEval(id, b);
++        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
+         if (!rep.n || stop) break;
+-        const la = model.label(m.id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
+-        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id: m.id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
++        const la = model.label(id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
++        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
+         await db.put({ id: `e_${Date.now().toString(36)}${i}`, created: rep.created, label: rep.label, W: rep.summary.W, D: rep.summary.D, L: rep.summary.L, score: rep.summary.score, n: rep.summary.n }, rep);
+       }
+       if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n); out.hidden = false; }
 diff --git a/ai/evaluate.js b/ai/evaluate.js
 index 6d31d61..bf2d447 100644
 --- a/ai/evaluate.js
@@ -82,10 +180,14 @@ index 6d31d61..bf2d447 100644
        if (cancelled()) break;
        matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result() });
 diff --git a/ai/model-panel.js b/ai/model-panel.js
-index ecd9aa4..97c92fd 100644
+index ecd9aa4..a9c2af9 100644
 --- a/ai/model-panel.js
 +++ b/ai/model-panel.js
-@@ -5,6 +5,8 @@ import { idbBackend } from './store.js';
+@@ -2,19 +2,23 @@
+ // exercices de placement et gestion des modèles (nom, ★ référence, import ONNX + .json). Les modèles restent dans IndexedDB et ne sont jamais écrasés.
+ import { loadPolicy, createController } from './policy.js';
+ import { idbBackend } from './store.js';
++import { createRescue, wrapWithRescue, hasRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
  import { createTakeover, createButtonEdge } from './dagger.js';
  import { SCENARIOS } from './scenarios.js';
  
@@ -94,15 +196,233 @@ index ecd9aa4..97c92fd 100644
  const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/', K = { seat: 'robotPushLabAiSeat', opp: 'robotPushLabAiOpp', old: 'robotPushLabAiModelId', rv: 'robotPushLabAiRecov' };
  let ortP;
  const getOrt = () => ortP || (ortP = import(ORT + 'ort.min.mjs').then((m) => { const o = m.default || m; o.env.wasm.wasmPaths = ORT; o.env.wasm.numThreads = 1; return o; }));
-@@ -39,6 +41,8 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
+ const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+ 
+-export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onChange = () => {}, onPlace = () => {} }) {
++export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onChange = () => {}, onPlace = () => {}, isPlaying = () => true }) {
+   const db = idbBackend('robotPushLab-models'), policies = new Map(), take = createTakeover(), optBtn = createButtonEdge(9);
+   let models = [], seatId = ls.get(K.seat) || '', oppId = ls.get(K.opp) ?? ls.get(K.old) ?? '', seat = null, opp = null, ev = null, badge = '', subs = [];
+-  const nm = (m) => `${m.ref ? '★ ' : ''}${m.alias || m.id}`, byId = (id) => models.find((m) => m.id === id), label = (id) => (id ? (byId(id) ? nm(byId(id)) : id) : 'IA de base');
++  const nm = (m) => `${m.ref ? '★ ' : ''}${m.alias || m.id}`, byId = (id) => models.find((m) => m.id === baseId(id)), label = (id) => (id ? (byId(id) ? nm(byId(id)) + (hasRescue(id) ? ' + secours' : '') : id) : 'IA de base');   // « <modèle>+secours » = même modèle + règle de secours (ai/rescue.js), expérimental
++  const variantIds = () => models.flatMap((m) => [m.id, m.id + RESCUE_SUFFIX]);
+ 
+   parent.innerHTML = `<div class="hint">IA de base = l’IA d’origine du jeu. IA entraînée = un modèle appris sur tes parties (gestion en ④).</div>
+     <div class="row"><label>🔵 Mon robot</label><select data-seat></select></div><div class="hint" data-seathint></div>
+@@ -31,16 +35,19 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
+   const refreshSeatBadge = () => (seat ? setBadge('L’IA pilote', 'ai') : setBadge('Moi', ''));
+ 
+   async function getPolicy(id) {
++    id = baseId(id);
+     if (policies.has(id)) return policies.get(id);
+     const rec = await db.get(id); if (!rec) throw new Error('modèle introuvable : ' + id);
+     const meta = JSON.parse(rec.data.json), p = await loadPolicy(rec.data.onnx, meta, await getOrt()); policies.set(id, p); return p;
+   }
+-  const makeCtl = async (id) => (id ? createController(await getPolicy(id), { hz: (await getPolicy(id)).meta.hz || 30 }) : null);
++  const makeCtl = async (id) => { if (!id) return null; const pol = await getPolicy(id), c = createController(pol, { hz: pol.meta.hz || 30 }); return hasRescue(id) ? wrapWithRescue(c, createRescue(), { playing: isPlaying }) : c; };
  
    async function refreshLists() {
      models = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
+-    selS.innerHTML = '<option value="">Moi seul (manette)</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))} — l’IA pilote, je corrige</option>`).join('');
+-    selO.innerHTML = '<option value="">IA de base</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))}</option>`).join('');
 +    const s0 = models.find((m) => m.id === REFERENCE_ID);
 +    if (s0 && !models.some((m) => m.ref)) { const r = await db.get(s0.id); if (r) { await db.put({ ...s0, ref: true }, r.data); s0.ref = true; } }
-     selS.innerHTML = '<option value="">Moi seul (manette)</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))} — l’IA pilote, je corrige</option>`).join('');
-     selO.innerHTML = '<option value="">IA de base</option>' + models.map((m) => `<option value="${esc(m.id)}">🤖 ${esc(nm(m))}</option>`).join('');
++    selS.innerHTML = '<option value="">Moi seul (manette)</option>' + variantIds().map((id) => `<option value="${esc(id)}">🤖 ${esc(label(id))} — l’IA pilote, je corrige</option>`).join('');
++    selO.innerHTML = '<option value="">IA de base</option>' + variantIds().map((id) => `<option value="${esc(id)}">🤖 ${esc(label(id))}</option>`).join('');
      if (seatId && !byId(seatId)) seatId = ''; if (oppId && !byId(oppId)) oppId = '';
+     selS.value = seatId; selO.value = oppId;
+     lq('[data-list]').innerHTML = models.map((m) => `<div class="row" data-m="${esc(m.id)}"><input type="checkbox" data-inc title="Inclure dans « Classer les modèles cochés »"${m.inc === false ? '' : ' checked'}><button data-ref title="Marquer comme référence">${m.ref ? '★' : '☆'}</button><input type="text" data-alias maxlength="40" value="${esc(m.alias || '')}" placeholder="${esc(m.id)}" style="flex:1;min-width:8em"><button data-del title="Retirer ce modèle du navigateur">✕</button>
+diff --git a/ai/rescue.js b/ai/rescue.js
+new file mode 100644
+index 0000000..8ec932c
+--- /dev/null
++++ b/ai/rescue.js
+@@ -0,0 +1,85 @@
++// Règle de secours (EXPÉRIMENTALE, désactivable) : si le réseau laisse le robot réellement inactif > 1 s alors que le palet est atteignable,
++// on pilote vers le palet (pivoter puis avancer, en se plaçant derrière le palet côté but adverse), puis on rend la main au réseau. Pur, testable sous Node.
++// Convention du jeu : f < 0 = crochets en avant ; t > 0 = tourner à droite ; angle e = atan2(fz·dx − fx·dz, fx·dx + fz·dz) -> t = −signe(e) (cf. recovery.js).
++const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
++
++// Variantes « + secours » d'un modèle : même fichier de modèle, la règle est ajoutée à l'exécution (aucun fichier de modèle n'est modifié).
++export const RESCUE_SUFFIX = '+secours';
++export const hasRescue = (id) => typeof id === 'string' && id.endsWith(RESCUE_SUFFIX);
++export const baseId = (id) => (hasRescue(id) ? id.slice(0, -RESCUE_SUFFIX.length) : id);
++export const withRescue = (id) => (id && !hasRescue(id) ? id + RESCUE_SUFFIX : id);
++
++export const RESCUE_DEFAULTS = {
++  idleAfter: 1,       // s d'inactivité réelle avant d'intervenir
++  idleSpeed: 0.2, spinMax: 0.8,   // × unit ; rad/s : un robot qui pivote vite n'est pas « inactif » (réorientation préservée)
++  contactR: 1.3,      // × unit (comme metrics.js) : au contact, le réseau reprend pour pousser
++  minHold: 0.5, maxHold: 3, cool: 1.5,   // s
++  moveSpeed: 1.5, alignOk: 0.6,          // × unit ; rad : en mouvement et aligné -> retour au réseau
++  blockSpeed: 0.3, blockAfter: 0.6, backFor: 0.5,   // robot aligné mais bloqué : reculer brièvement
++  corridor: 2.5,      // × unit : demi-largeur du couloir robot->palet ; un adversaire dedans = chemin non libre
++  behind: 1.6, lead: 0.3,   // × unit : on vise un point derrière le palet (côté opposé au but adverse) ; s : anticipation du palet mobile
++};
++
++// Le robot peut-il rejoindre le palet ? Palet dans le ring (pas dans le fond d'un but) et chemin droit non barré par l'adversaire.
++export function reachable(inp, P = RESCUE_DEFAULTS) {
++  const U = inp.arena.unit || 1, p = inp.puck, me = inp.self, opp = inp.opp, W = inp.arena.width / 2, L = inp.arena.length / 2;
++  if (![p.x, p.z, me.x, me.z].every(Number.isFinite)) return { ok: false, reason: 'état inconnu' };
++  if (Math.abs(p.x) > W || Math.abs(p.z) > L - 0.2 * U) return { ok: false, reason: 'palet hors du ring ou dans un but' };
++  if (opp) {
++    const sx = p.x - me.x, sz = p.z - me.z, sl = Math.hypot(sx, sz);
++    if (sl > 1e-6) { const ox = opp.x - me.x, oz = opp.z - me.z, along = (ox * sx + oz * sz) / sl, lat = Math.abs(ox * sz - oz * sx) / sl; if (along > 0 && along < sl && lat < P.corridor * U) return { ok: false, reason: 'adversaire sur le chemin' }; }
++  }
++  return { ok: true };
++}
++
++export function createRescue(opts = {}) {
++  const P = { ...RESCUE_DEFAULTS, ...opts }, st = new Map(), tot = { triggers: 0, handbacks: 0, time: 0 };
++  const get = (k) => st.get(k) || (st.set(k, { mode: 'net', idle: 0, t: 0, cool: 0, block: 0, back: 0 }), st.get(k));
++  return {
++    params: P, stats: () => ({ ...tot }),
++    reset(key) { key === undefined ? st.clear() : st.delete(key); },
++    // inp = getInputs() du jeu ; net = commande du réseau ; playing = false pendant compte à rebours / fin. Retourne { cmd, active, reason }.
++    step(key, dt, inp, net, playing = true) {
++      const s = get(key);
++      if (!playing || !inp) { s.mode = 'net'; s.idle = 0; s.t = 0; s.block = 0; s.back = 0; return { cmd: net, active: false, reason: 'hors jeu' }; }
++      const U = inp.arena.unit || 1, me = inp.self, p = inp.puck, d = Math.hypot(p.x - me.x, p.z - me.z), spd = Math.hypot(me.vx || 0, me.vz || 0), near = d < P.contactR * U;
++      s.cool = Math.max(0, s.cool - dt);
++      if (s.mode === 'net') {
++        s.idle = spd < P.idleSpeed * U && !near && Math.abs(me.w || 0) < P.spinMax ? s.idle + dt : 0;   // inactivité réelle : immobile, hors contact, sans pivoter
++        if (s.idle < P.idleAfter || s.cool > 0) return { cmd: net, active: false, reason: 'réseau' };
++        const r = reachable(inp, P); if (!r.ok) return { cmd: net, active: false, reason: r.reason };
++        s.mode = 'rescue'; s.t = 0; s.block = 0; s.back = 0; tot.triggers++;
++      }
++      s.t += dt; tot.time += dt;
++      // cible : palet (avec anticipation), décalé derrière lui côté opposé au but adverse quand on en est loin
++      const U4 = 4 * U, W = inp.arena.width / 2 - 1.2 * U, L = inp.arena.length / 2 - 1.2 * U, gz = (inp.team === 0 ? -1 : 1) * inp.arena.length / 2;
++      let tx = p.x + (p.vx || 0) * P.lead, tz = p.z + (p.vz || 0) * P.lead;
++      if (d > U4) { const gx = -tx, gv = gz - tz, gl = Math.hypot(gx, gv) || 1; tx -= gx / gl * P.behind * U; tz -= gv / gl * P.behind * U; }
++      tx = clamp(tx, -W, W); tz = clamp(tz, -L, L);
++      const ax = tx - me.x, az = tz - me.z, e = Math.atan2(me.fz * ax - me.fx * az, me.fx * ax + me.fz * az), ae = Math.abs(e), r = reachable(inp, P);
++      let why = null;
++      if (near) why = 'contact'; else if (!r.ok) why = r.reason;
++      else if (s.t >= P.maxHold) { why = 'délai max'; s.cool = P.cool; }
++      else if (s.t >= P.minHold && spd >= P.moveSpeed * U && ae < P.alignOk) why = 'robot en mouvement et aligné';
++      if (why) { s.mode = 'net'; s.idle = 0; tot.handbacks++; return { cmd: net, active: false, reason: 'retour au réseau : ' + why }; }
++      if (s.back > 0) { s.back -= dt; return { cmd: { f: 1, t: e === 0 ? 1 : -Math.sign(e) }, active: true, reason: 'dégagement' }; }
++      s.block = spd < P.blockSpeed * U && ae < P.alignOk ? s.block + dt : 0;   // aligné mais immobile : poussé contre un mur / un robot
++      if (s.block >= P.blockAfter) { s.block = 0; s.back = P.backFor; }
++      if (ae > 0.9) return { cmd: { f: 0, t: e === 0 ? 1 : -Math.sign(e) }, active: true, reason: 'recherche : pivoter vers le palet' };
++      const f = -(0.45 + 0.55 * (1 - ae / 0.9)) * clamp(0.5 + d / (8 * U), 0.5, 1);
++      return { cmd: { f, t: clamp(-e * 1.6, -1, 1) }, active: true, reason: 'déplacement vers le palet' };
++    },
++  };
++}
++
++// Enveloppe un contrôleur (createController) : même interface (cmd/observe/reset/settle/errors).
++export function wrapWithRescue(ctl, rescue, { playing = () => true } = {}) {
++  return {
++    rescue,
++    get errors() { return ctl.errors; }, set errors(v) { ctl.errors = v; },
++    cmd(key, dt, getInputs) { const net = ctl.cmd(key, dt, getInputs), inp = getInputs(); return inp ? rescue.step(key, dt, inp, net, playing()).cmd : net; },
++    observe(key, c) { ctl.observe(key, c); rescue.reset(key); },   // l'humain reprend la main : la règle repart de zéro
++    reset(key) { ctl.reset(key); rescue.reset(key); },
++    settle: () => ctl.settle(),
++  };
++}
+diff --git a/ai/rescue.test.js b/ai/rescue.test.js
+new file mode 100644
+index 0000000..147014e
+--- /dev/null
++++ b/ai/rescue.test.js
+@@ -0,0 +1,94 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createRescue, reachable, wrapWithRescue, withRescue, baseId, hasRescue, RESCUE_SUFFIX } from './rescue.js';
++
++const arena = { width: 1.65, length: 3.3, unit: 0.1 };
++const inp = (o = {}) => ({ team: 0, arena, self: { x: 0, z: 1, fx: 0, fz: -1, vx: 0, vz: 0, w: 0, ...o.self }, opp: { x: 0.7, z: -1.3, fx: 0, fz: 1, vx: 0, vz: 0, ...o.opp }, puck: { x: 0.4, z: -0.5, vx: 0, vz: 0, ...o.puck } });
++const NET = { f: 0, t: 0 };
++const all = (r, secs, i = inp(), net = NET, playing = true, dt = 1 / 30) => { const o = []; for (let t = 0; t < secs - 1e-9; t += dt) o.push(r.step('a', dt, i, net, playing)); return o; };
++const run = (...a) => all(...a).at(-1);
++const has = (outs, re) => outs.some((o) => re.test(o.reason));
++
++test('secours : pas d’intervention avant 1 s d’inactivité, puis déplacement vers le palet', () => {
++  const r = createRescue();
++  assert.equal(run(r, 0.9).active, false);
++  const o = run(r, 0.3);
++  assert.equal(o.active, true);
++  assert.ok(o.cmd.f < 0, 'crochets en avant'); assert.ok(o.cmd.t > 0, 'palet à droite : tourner à droite');   // palet en +x, robot orienté -z
++});
++
++test('secours : palet dans le dos -> pivoter sur place (recherche)', () => {
++  const r = createRescue(), i = inp({ puck: { x: 0, z: 1.4 } });
++  const o = run(r, 1.2, i); assert.equal(o.active, true); assert.equal(o.cmd.f, 0); assert.equal(Math.abs(o.cmd.t), 1);
++});
++
++test('secours : inactivité « réelle » seulement (robot qui pivote, au contact ou hors jeu = pas d’intervention)', () => {
++  assert.equal(run(createRescue(), 3, inp({ self: { w: 2 } })).active, false, 'pivote vite : réorientation préservée');
++  assert.equal(run(createRescue(), 3, inp({ puck: { x: 0, z: 0.9 } })).active, false, 'au contact');
++  assert.equal(run(createRescue(), 3, inp(), NET, false).active, false, 'compte à rebours / fin');
++  assert.equal(run(createRescue(), 3, inp({ self: { vx: 0.5 } })).active, false, 'robot en mouvement');
++});
++
++test('secours : palet inatteignable -> pas d’intervention', () => {
++  assert.equal(reachable(inp({ puck: { z: 1.7 } })).ok, false);                                  // dans un but
++  assert.equal(reachable(inp({ puck: { x: 1.2 } })).ok, false);                                  // hors du ring
++  assert.equal(reachable(inp({ opp: { x: 0.2, z: 0.2 } })).ok, false);                           // adversaire sur le chemin
++  assert.equal(reachable(inp({ puck: { x: 0.81, z: -0.5 } })).ok, true);                         // palet collé au mur : atteignable
++  assert.equal(run(createRescue(), 3, inp({ opp: { x: 0.2, z: 0.2 } })).active, false);
++});
++
++test('secours : retour au réseau au contact', () => {
++  const r = createRescue(); run(r, 1.2);
++  const o = all(r, 0.1, inp({ puck: { x: 0, z: 0.95 } }), { f: -1, t: 0.2 });
++  assert.equal(o[0].active, false); assert.deepEqual(o[0].cmd, { f: -1, t: 0.2 }); assert.match(o[0].reason, /contact/);
++});
++
++test('secours : retour au réseau dès que le robot bouge, aligné sur le palet', () => {
++  const r = createRescue(); run(r, 1.2);
++  const o = all(r, 0.6, inp({ self: { vz: -0.5 }, puck: { x: 0, z: -1 } }), { f: -1, t: 0 });
++  assert.ok(has(o, /mouvement/)); assert.equal(o.at(-1).active, false); assert.deepEqual(o.at(-1).cmd, { f: -1, t: 0 });
++});
++
++test('secours : délai maximal puis délai de repos avant une nouvelle intervention', () => {
++  const r = createRescue(), back = inp({ puck: { x: 0, z: 1.4 } });   // robot qui ne bouge pas (simulation figée)
++  let o = run(r, 1.1, back); assert.equal(o.active, true);
++  assert.ok(has(all(r, 3.2, back), /délai/));
++  assert.equal(run(r, 1.0, back).active, false, 'repos 1,5 s malgré 1 s d’inactivité');
++  assert.equal(run(r, 0.4, back).active, true, 'puis nouvelle intervention');
++});
++
++test('secours : robot aligné mais bloqué -> recule brièvement', () => {
++  const r = createRescue(), i = inp({ puck: { x: 0, z: -1 } }); run(r, 1.1, i);
++  let o; for (let t = 0; t < 1; t += 1 / 30) { o = r.step('a', 1 / 30, i, NET, true); if (o.reason === 'dégagement') break; }
++  assert.equal(o.reason, 'dégagement'); assert.equal(o.cmd.f, 1);
++});
++
++// --- boucle fermée : robot cinématique, réseau passif (sorties nulles) ---
++function simulate(useRescue, secs = 12) {
++  const dt = 1 / 120, r = createRescue(), me = { x: 0, z: 1.2, a: Math.PI / 2 }, puck = { x: 0.3, z: -0.8 };   // cap +z : le palet est dans le dos
++  let contact = -1;
++  for (let t = 0; t < secs; t += dt) {
++    const fx = Math.cos(me.a), fz = Math.sin(me.a), inpt = { team: 0, arena, self: { x: me.x, z: me.z, fx, fz, vx: me.vx || 0, vz: me.vz || 0, w: me.w || 0 }, opp: { x: 0.7, z: -1.3, fx: 0, fz: 1, vx: 0, vz: 0 }, puck: { ...puck, vx: 0, vz: 0 } };
++    const spd = Math.hypot(me.vx || 0, me.vz || 0), ang = Math.atan2(fz * (puck.x - me.x) - fx * (puck.z - me.z), fx * (puck.x - me.x) + fz * (puck.z - me.z));
++    const net = spd > 0.1 ? { f: -0.6, t: Math.max(-1, Math.min(1, -2 * ang)) } : NET;   // réseau réaliste : immobile reste passif, une fois lancé il continue vers le palet
++    const c = useRescue ? r.step('a', dt, inpt, net, true).cmd : net;
++    me.vx = -c.f * 0.5 * fx; me.vz = -c.f * 0.5 * fz; me.w = c.t * 3; me.a += c.t * 3 * dt; me.x += me.vx * dt; me.z += me.vz * dt;
++    if (contact < 0 && Math.hypot(puck.x - me.x, puck.z - me.z) < 0.13) { contact = t; break; }
++  }
++  return { contact, stats: r.stats() };
++}
++test('secours : en boucle fermée, un réseau passif atteint le palet avec la règle, jamais sans', () => {
++  assert.equal(simulate(false).contact, -1);
++  const s = simulate(true); assert.ok(s.contact > 0 && s.contact < 11, `contact à ${s.contact}`); assert.ok(s.stats.triggers >= 1);
++});
++
++test('secours : variantes « + secours » et enveloppe de contrôleur', () => {
++  assert.equal(withRescue('m1'), 'm1' + RESCUE_SUFFIX); assert.equal(withRescue('m1+secours'), 'm1+secours'); assert.equal(withRescue(''), '');
++  assert.equal(baseId('m1+secours'), 'm1'); assert.equal(baseId('m1'), 'm1'); assert.ok(hasRescue('m1+secours') && !hasRescue('m1'));
++  const calls = []; const ctl = { errors: 0, cmd: () => ({ f: -0.3, t: 0.1 }), observe: (k, c) => calls.push(['o', k]), reset: (k) => calls.push(['r', k]), settle: () => Promise.resolve() };
++  const w = wrapWithRescue(ctl, createRescue()), gi = () => inp();
++  assert.deepEqual(w.cmd('a', 1 / 30, gi), { f: -0.3, t: 0.1 }, 'réseau non inactif : commande du réseau inchangée');
++  w.observe('a', { f: 0, t: 0 }); w.reset('a'); assert.deepEqual(calls, [['o', 'a'], ['r', 'a']]);
++  let c; for (let t = 0; t < 1.3; t += 1 / 30) c = w.cmd('b', 1 / 30, gi);
++  assert.notDeepEqual(c, { f: -0.3, t: 0.1 }, 'après 1 s d’immobilité la commande de secours remplace celle du réseau');
++});
 diff --git a/ai/scenarios.js b/ai/scenarios.js
 index c3d6900..14f17d2 100644
 --- a/ai/scenarios.js
@@ -157,6 +477,149 @@ index c3d6900..14f17d2 100644
    }
    throw new Error('exercice inconnu : ' + kind);
  }
+diff --git a/ai/weighting.js b/ai/weighting.js
+new file mode 100644
+index 0000000..9012096
+--- /dev/null
++++ b/ai/weighting.js
+@@ -0,0 +1,61 @@
++// Pondération « intelligente » des lignes d'entraînement (EXPÉRIMENTAL). Pur, sans DOM.
++// Le poids d'une ligne peut dépendre du FUTUR (c'est une importance de la cible) ; les entrées X du réseau, elles, ne changent pas (cf. dataset.js / egoFeatures).
++// Signaux, avec les mêmes seuils que metrics.js : contact = distance robot-palet < contactR×unit ; inactif = vitesse < idleSpeed×unit hors contact ;
++// recherche inefficace = loin du palet (> 2,5 contactR) sans s'en rapprocher. Aucune fenêtre ne franchit un changement de segment (pause = but, remise en jeu...).
++const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
++
++export const WEIGHT_DEFAULTS = {
++  hz: 30, contactR: 1.3, idleSpeed: 0.2, moveThr: 1.5, neutral: 0.15,
++  preWin: 1.0,          // s : une ligne qui précède un contact de moins de preWin secondes est valorisée (d'autant plus que le contact est proche)
++  progWin: 1.0, progRef: 1.0,   // s ; progression du palet (× unit) vers le but adverse qui donne le boost maximal
++  boostPre: 1.0, boostProg: 1.0, boostCtl: 0.4, ownGoalPenalty: 0.3,
++  jumpR: 3.5,          // × unit par ligne (≈ 10 m/s à 30 Hz) : au-delà = téléportation
++  idleWeight: 0.35, searchWeight: 0.6, floor: 0.25, cap: 3,
++};
++
++// frames : [{ seg, puck:{x,z,vx,vz}, self:{x,z,fx,fz,vx,vz,w,f,t} }] consécutives (toutes les lignes de la session, y compris celles pilotées par le modèle).
++export function rowWeights(frames, { team = 0, arena, ...o }) {
++  const P = { ...WEIGHT_DEFAULTS, ...o }, U = arena.unit || 1, n = frames.length, az = team === 0 ? -1 : 1;   // az : direction z du but adverse
++  const N = Math.max(1, Math.round(P.preWin * P.hz)), M = Math.max(1, Math.round(P.progWin * P.hz));
++  const w = new Array(n).fill(1), info = { pre: 0, prog: 0, idle: 0, search: 0, saved: 0, defend: 0, reorient: 0, anticip: 0 };
++  const d = frames.map((f) => Math.hypot(f.puck.x - f.self.x, f.puck.z - f.self.z)), con = d.map((v) => v < P.contactR * U);
++  // Fin de fenêtre : changement de segment OU saut impossible entre deux lignes (exercice « Placer » : robot/palet téléportés sans pause enregistrée dans les anciennes sessions).
++  const jump = (a, b) => Math.hypot(b.puck.x - a.puck.x, b.puck.z - a.puck.z) > P.jumpR * U || Math.hypot(b.self.x - a.self.x, b.self.z - a.self.z) > P.jumpR * U;
++  const segEnd = new Array(n); for (let i = n - 1; i >= 0; i--) segEnd[i] = i + 1 < n && frames[i + 1].seg === frames[i].seg && !jump(frames[i], frames[i + 1]) ? segEnd[i + 1] : i;
++  const head = (f, dist) => Math.acos(clamp((f.self.fx * (f.puck.x - f.self.x) + f.self.fz * (f.puck.z - f.self.z)) / (dist || 1), -1, 1));
++  for (let i = 0; i < n; i++) {
++    const f = frames[i], me = f.self, p = f.puck, e1 = Math.min(segEnd[i], i + N), e2 = Math.min(segEnd[i], i + M), spd = Math.hypot(me.vx || 0, me.vz || 0);
++    let boost = 0, pre = 0;
++    if (!con[i]) for (let j = i + 1; j <= e1; j++) if (con[j]) { pre = 1 - (j - i) / (N + 1); break; }
++    boost += P.boostPre * pre;
++    let nc = 0, inv = false; for (let j = i; j <= e2; j++) if (con[j]) { nc++; inv = true; }
++    boost += P.boostCtl * (nc / (e2 - i + 1));
++    let pen = 1;
++    if (inv && e2 > i) {   // la progression n'est créditée que si le robot a réellement touché le palet dans la fenêtre
++      const prog = az * (frames[e2].puck.z - p.z) / U;
++      boost += P.boostProg * clamp(prog / P.progRef, 0, 1);
++      if (prog < -0.5 * P.progRef) pen = 1 - P.ownGoalPenalty;
++    }
++    // comportements à préserver : défense, réorientation, anticipation (jamais réduits)
++    const ownZ = -az, dz = ownZ * p.z, vzOwn = ownZ * (p.vz || 0), pspd = Math.hypot(p.vx || 0, p.vz || 0);
++    const defend = dz > 0 && (vzOwn > P.moveThr * U || ownZ * me.z > dz + 0.5 * U);
++    const eNow = head(f, d[i]), eFut = head(frames[e2], d[e2]);
++    const reorient = eNow > 0.5 && (eNow - eFut > 0.3 || Math.abs(me.t || 0) > 0.3);
++    const px = p.x + (p.vx || 0) * 0.5 - me.x, pz = p.z + (p.vz || 0) * 0.5 - me.z, pl = Math.hypot(px, pz) || 1;
++    const anticip = pspd > P.moveThr * U && ((me.vx || 0) * px + (me.vz || 0) * pz) / pl > 0.3 * U;
++    const protect = defend || reorient || anticip;
++    let red = 1;
++    const idle = spd < P.idleSpeed * U && !con[i] && Math.abs(me.f || 0) < P.neutral && Math.abs(me.t || 0) < P.neutral && pre === 0 && (e2 === i || Math.min(...d.slice(i, e2 + 1)) > d[i] - 0.5 * U);
++    const closing = e2 > i ? (d[i] - d[e2]) / ((e2 - i) / P.hz) : Infinity;
++    const search = !idle && d[i] > 2.5 * P.contactR * U && closing < 0.3 * U && pre === 0 && !inv;
++    if (idle) red = P.idleWeight; else if (search) red = P.searchWeight;
++    if (defend) info.defend++; if (reorient) info.reorient++; if (anticip) info.anticip++;
++    if ((idle || search) && protect) { red = 1; info.saved++; } else if (idle) info.idle++; else if (search) info.search++;   // saved = réduction annulée car comportement à préserver
++    if (pre > 0) info.pre++; if (boost - P.boostPre * pre - P.boostCtl * (nc / (e2 - i + 1)) > 0.2) info.prog++;
++    w[i] = clamp((1 + boost) * red * pen, P.floor, P.cap);
++  }
++  return { w, info, params: P };
++}
++
++// Ramène la moyenne des poids à 1 : l'importance relative d'une session (ex. ×2 des corrections DAgger) est conservée.
++export function normalizeMean(ws) { const s = ws.reduce((a, b) => a + b, 0); return s > 0 ? ws.map((v) => v * ws.length / s) : ws; }
+diff --git a/ai/weighting.test.js b/ai/weighting.test.js
+new file mode 100644
+index 0000000..b3b4570
+--- /dev/null
++++ b/ai/weighting.test.js
+@@ -0,0 +1,70 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { rowWeights, normalizeMean, WEIGHT_DEFAULTS } from './weighting.js';
++import { buildDataset } from './dataset.js';
++import { createRecorder } from './recorder.js';
++
++const arena = { width: 1.65, length: 3.3, unit: 0.1 }, hz = 30;
++const mk = (n, f) => Array.from({ length: n }, (_, i) => { const o = f(i); return { seg: 0, puck: { x: 0, z: 0, vx: 0, vz: 0, ...o.puck }, self: { x: 0, z: 1, fx: 0, fz: -1, vx: 0, vz: 0, w: 0, f: 0, t: 0, ...o.self } }; });
++const W = (frames, o = {}) => rowWeights(frames, { team: 0, arena, hz, ...o });
++
++test('pondération : les états qui précèdent un contact pèsent plus que les états inactifs loin du palet', () => {
++  const approach = mk(60, (i) => ({ self: { z: 1 - 0.033 * i, vz: -1, f: -1 }, puck: {} }));   // fonce vers le palet (z = 0) : contact vers la ligne 26
++  const idle = mk(60, () => ({ self: { x: 0.6, z: 1.2 }, puck: { x: -0.3, z: -1.2 } }));       // immobile, commandes neutres, palet loin
++  const a = W(approach).w, b = W(idle).w;
++  assert.ok(a[5] > 1.2 && a[15] > 1.6, `pré-contact attendu : ${a[5]} / ${a[15]}`);
++  assert.ok(a[20] > a[5], 'plus le contact est proche, plus le poids est élevé');
++  assert.ok(b[10] < 0.5, `inactivité réelle réduite : ${b[10]}`);
++});
++
++test('pondération : la progression du palet vers le but adverse après contact est valorisée, le recul est pénalisé', () => {
++  const push = (dir) => mk(40, (i) => ({ self: { z: 0.2 - 0.02 * i * dir, vz: -0.6 * dir, f: -1 }, puck: { z: 0.1 - 0.02 * i * dir, vz: -0.6 * dir } }));   // robot au contact, palet poussé
++  const good = W(push(1)).w[2], bad = W(push(-1)).w[2];   // équipe 0 attaque -z
++  assert.ok(good > bad * 1.5, `${good} vs ${bad}`);
++});
++
++test('pondération : défense, réorientation et anticipation ne sont jamais réduites', () => {
++  const still = (puck, self = {}) => mk(40, () => ({ self: { x: 0.5, z: 0.2, ...self }, puck }));
++  const passive = W(still({ x: -0.5, z: 1.0 })).w[5];                          // palet statique dans notre moitié, robot inactif : réduit
++  const defend = W(still({ x: -0.5, z: 1.0, vz: 0.5 }), {}).w[5];             // palet qui file vers NOTRE but (+z pour l'équipe 0) : défense
++  assert.ok(passive < 0.5 && defend >= 1, `${passive} / ${defend}`);
++  const turn = W(mk(40, (i) => ({ self: { x: 0, z: 1, fx: 0, fz: 1, t: 0.8 }, puck: { x: 0, z: -0.8 } }))).w[3];   // dos au palet et il pivote : réorientation
++  assert.ok(turn >= 1, `réorientation préservée : ${turn}`);
++});
++
++test('pondération : bornes floor/cap et moyenne ramenée à 1', () => {
++  const r = W(mk(80, (i) => ({ self: { z: 1 - 0.02 * i, vz: -0.6, f: -1 }, puck: {} })), { floor: 0.4, cap: 1.5 }).w;
++  assert.ok(Math.min(...r) >= 0.4 - 1e-9 && Math.max(...r) <= 1.5 + 1e-9);
++  const n = normalizeMean([0.5, 1, 2, 4]); assert.ok(Math.abs(n.reduce((a, b) => a + b) / 4 - 1) < 1e-9);
++});
++
++test('pondération : aucune fenêtre ne franchit un changement de segment ni une téléportation', () => {
++  const base = mk(60, (i) => ({ self: { z: 1 - 0.033 * i, vz: -1, f: -1 }, puck: {} }));
++  const cut = base.map((f, i) => ({ ...f, seg: i < 10 ? 0 : 1 }));                                   // pause à la ligne 10 : le contact (ligne ~26) n'est plus dans la fenêtre
++  assert.ok(W(cut).w[5] < W(base).w[5], 'contact après la pause ignoré');
++  const tele = base.map((f, i) => (i < 10 ? f : { ...f, self: { ...f.self, z: 0.1 }, puck: { ...f.puck } }));   // saut de 0,9 m dans le même segment (exercice « Placer »)
++  assert.ok(W(tele).w[5] < W(base).w[5], 'contact après téléportation ignoré');
++});
++
++// --- dataset : pas de fuite du futur dans les entrées ---
++const blk = (o = {}) => ({ x: 0, z: 1, fx: 0, fz: -1, vx: 0, vz: 0, w: 0, f: 0, t: 0, ctl: 0, ...o });
++const session = (n, futureShift = 0) => {
++  const r = createRecorder({ hz }); r.start({ team: 0, arena, hz });
++  for (let i = 0; i < n; i++) r.tick(1 / hz, () => ({ team: 0, puck: { x: 0.2, z: i < 20 ? -1 : -1 + futureShift, vx: 0, vz: 0 }, blocks: [blk({ z: 1 - 0.02 * i, f: -0.5 + 0.01 * i, t: 0.1 }), blk({ x: 0.5, z: -1, ctl: 1 })] }));
++  return r.toJSONL();
++};
++test('dataset : la pondération ne modifie ni X ni Y', () => {
++  const a = buildDataset([session(60)]), b = buildDataset([session(60)], [], { weighting: true });
++  assert.deepEqual(b.X, a.X); assert.deepEqual(b.Y, a.Y);
++  assert.ok(a.w.every((v) => v === 1)); assert.ok(b.w.some((v) => v !== 1));
++});
++test('dataset : changer uniquement le FUTUR ne change pas les entrées X des lignes passées (seulement leur poids)', () => {
++  const a = buildDataset([session(60, 0)], [], { weighting: true }), b = buildDataset([session(60, 0.8)], [], { weighting: true });   // le palet bouge après la ligne 20
++  assert.deepEqual(a.X.slice(0, 20), b.X.slice(0, 20));
++  assert.notDeepEqual(a.w.slice(0, 20), b.w.slice(0, 20), 'le poids, lui, peut dépendre du futur');
++});
++test('dataset : moyenne des poids = poids de session (DAgger ×2 conservé) et métadonnées enregistrées', () => {
++  const d = buildDataset([session(60)], [], { weighting: true, daggerWeight: 2 });
++  assert.ok(Math.abs(d.w.reduce((x, y) => x + y) / d.w.length - 1) < 0.01);   // session non DAgger : moyenne 1
++  assert.equal(d.weighting.version, 1); assert.equal(d.weighting.idleWeight, WEIGHT_DEFAULTS.idleWeight); assert.ok(d.sessions[0].weights);
++});
 diff --git a/hockey.test.js b/hockey.test.js
 index 269326b..694164c 100644
 --- a/hockey.test.js
@@ -190,7 +653,7 @@ index 0ca7700..289b916 100644
    'Coins du ring : rayon (règlement : 0,12 à 0,15 m)': 'Cantos do ringue: raio (regulamento: 0,12 a 0,15 m)',
    'Caméra latérale : hauteur': 'Câmera lateral: altura', 'Caméra latérale : éloignement du ring': 'Câmera lateral: distância do ringue',
 diff --git a/index.html b/index.html
-index c37a908..8ecb9e9 100644
+index c37a908..7244d10 100644
 --- a/index.html
 +++ b/index.html
 @@ -5,7 +5,7 @@
@@ -208,10 +671,10 @@ index c37a908..8ecb9e9 100644
  <script type="module" src="i18n.js"></script>
 -<script type="module" src="main.js?v=20261201-airec-v9"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
 \ No newline at end of file
-+<script type="module" src="main.js?v=20261206-rec-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
++<script type="module" src="main.js?v=20261206-exp-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
 \ No newline at end of file
 diff --git a/main.js b/main.js
-index 28f8640..cc845fb 100644
+index 28f8640..2eb5c41 100644
 --- a/main.js
 +++ b/main.js
 @@ -59,7 +59,7 @@ centerOfMassY:{label:'Centre de gravité hauteur (− bas, + haut)',unit:'m',min
@@ -246,7 +709,7 @@ index 28f8640..cc845fb 100644
  function aiFrame(){const pads=padsList(),me=robots.find(R=>!isAI(R,pads));if(!me)return null;if(settings.teamSize===2){const ally=robots.find(R=>R!==me&&R.team===me.team),opps=robots.filter(R=>R.team!==me.team).sort((a,b)=>a.slot-b.slot);if(!ally||opps.length<2)return null;return{team:me.team,puck:aiPuck(),blocks:[me,ally,...opps.slice(0,2)].map(R=>aiBlock(R,pads)),extra:[match.score[me.team],match.score[1-me.team],match.overtime?0:match.clock]}}const op=robots.find(R=>R!==me);if(!op)return null;return{team:me.team,puck:aiPuck(),blocks:[aiBlock(me,pads),aiBlock(op,pads)]}}
  const aiMeta=()=>({teamSize:settings.teamSize,dagger:aiModel&&aiModel.seatModel?{model:aiModel.seatModel.id}:undefined,opponent:{kind:aiModel&&aiModel.oppModel?'model':'base',id:aiModel&&aiModel.oppModel?aiModel.oppModel.id:undefined,level:settings.aiLevel},recovery:!!(aiModel&&aiModel.recovery)});
 -function aiPlace(kind){if(!hockeyMode||!hockeyPuck||!match)return'Exercice indisponible ici.';if(match.phase!=='play')return`Attends la phase de jeu (en cours : ${match.phase}), puis relance l’exercice.`;try{const pads=padsList(),me=robots.find(R=>!isAI(R,pads))||robots[0],sc=AISCN.makeScenario(kind,{width:HA.width,length:HA.length,team:me.team}),b=me.robot,t=b.translation(),th=AISCN.yawToward(H.hookDir(b.rotation()),sc.robot),Z={x:0,y:0,z:0};b.setTranslation({x:sc.robot.x,y:t.y,z:sc.robot.z},true);b.setRotation(AISCN.yawQuat(b.rotation(),th),true);b.setLinvel(Z,true);b.setAngvel(Z,true);const pb=hockeyPuck.body,pt=pb.translation();pb.setTranslation({x:sc.puck.x,y:pt.y,z:sc.puck.z},true);pb.setLinvel(Z,true);pb.setAngvel(Z,true);pb.wakeUp();match.stall=-1e9;/* règle « palet immobile 6 s -> remise au centre » suspendue jusqu'à ce que le palet bouge */me.cmd={f:0,t:0};me.backT=0;me.stuckT=0;me.flipT=0;aiRecov.reset();aiModel&&aiModel.reset();return`Exercice « ${AISCN.SCENARIOS[kind]} » placé : robot (${sc.robot.x.toFixed(1)} ; ${sc.robot.z.toFixed(1)}), palet (${sc.puck.x.toFixed(1)} ; ${sc.puck.z.toFixed(1)}).`}catch(err){console.error(err);return'Exercice impossible : '+err.message}}
-+function aiPlace(kind){if(!hockeyMode||!hockeyPuck||!match)return'Exercice indisponible ici.';if(match.phase!=='play')return`Attends la phase de jeu (en cours : ${match.phase}), puis relance l’exercice.`;try{const pads=padsList(),me=robots.find(R=>!isAI(R,pads))||robots[0],cs=me.chassisSize,rr=Math.hypot(cs[0]/2,cs[2]/2+(me.S?.hookLength??settings.hookLength??0)),pr=settings.hockeyPuckDiameter/2,others=robots.filter(R=>R!==me).map(R=>R.robot.translation());let sc;for(let i=0;i<30;i++){sc=AISCN.makeScenario(kind,{width:HA.width,length:HA.length,team:me.team,robotR:rr,puckR:pr,goalWidth:settings.goalWidth});if(others.every(o=>Math.hypot(o.x-sc.robot.x,o.z-sc.robot.z)>=2*rr&&Math.hypot(o.x-sc.puck.x,o.z-sc.puck.z)>=rr+pr))break}/* essaie 30 tirages : ni robot ni palet sur un autre robot */const b=me.robot,t=b.translation(),th=AISCN.yawToward(H.hookDir(b.rotation()),sc.robot),Z={x:0,y:0,z:0};b.setTranslation({x:sc.robot.x,y:t.y,z:sc.robot.z},true);b.setRotation(AISCN.yawQuat(b.rotation(),th),true);b.setLinvel(Z,true);b.setAngvel(Z,true);const pb=hockeyPuck.body,pt=pb.translation();pb.setTranslation({x:sc.puck.x,y:pt.y,z:sc.puck.z},true);pb.setLinvel(Z,true);pb.setAngvel(Z,true);pb.wakeUp();match.stall=-1e9;/* règle « palet immobile 6 s -> remise au centre » suspendue jusqu'à ce que le palet bouge */me.cmd={f:0,t:0};me.backT=0;me.stuckT=0;me.flipT=0;aiRecov.reset();aiModel&&aiModel.reset();return`Exercice « ${AISCN.SCENARIOS[kind]} » placé : robot (${sc.robot.x.toFixed(1)} ; ${sc.robot.z.toFixed(1)}), palet (${sc.puck.x.toFixed(1)} ; ${sc.puck.z.toFixed(1)}).`}catch(err){console.error(err);return'Exercice impossible : '+err.message}}
++function aiPlace(kind){if(!hockeyMode||!hockeyPuck||!match)return'Exercice indisponible ici.';if(match.phase!=='play')return`Attends la phase de jeu (en cours : ${match.phase}), puis relance l’exercice.`;try{if(aiRec&&aiRec.recording)aiRec.pause(false);/* coupe le segment : le placement téléporte robot et palet */const pads=padsList(),me=robots.find(R=>!isAI(R,pads))||robots[0],cs=me.chassisSize,rr=Math.hypot(cs[0]/2,cs[2]/2+(me.S?.hookLength??settings.hookLength??0)),pr=settings.hockeyPuckDiameter/2,others=robots.filter(R=>R!==me).map(R=>R.robot.translation());let sc;for(let i=0;i<30;i++){sc=AISCN.makeScenario(kind,{width:HA.width,length:HA.length,team:me.team,robotR:rr,puckR:pr,goalWidth:settings.goalWidth});if(others.every(o=>Math.hypot(o.x-sc.robot.x,o.z-sc.robot.z)>=2*rr&&Math.hypot(o.x-sc.puck.x,o.z-sc.puck.z)>=rr+pr))break}/* essaie 30 tirages : ni robot ni palet sur un autre robot */const b=me.robot,t=b.translation(),th=AISCN.yawToward(H.hookDir(b.rotation()),sc.robot),Z={x:0,y:0,z:0};b.setTranslation({x:sc.robot.x,y:t.y,z:sc.robot.z},true);b.setRotation(AISCN.yawQuat(b.rotation(),th),true);b.setLinvel(Z,true);b.setAngvel(Z,true);const pb=hockeyPuck.body,pt=pb.translation();pb.setTranslation({x:sc.puck.x,y:pt.y,z:sc.puck.z},true);pb.setLinvel(Z,true);pb.setAngvel(Z,true);pb.wakeUp();match.stall=-1e9;/* règle « palet immobile 6 s -> remise au centre » suspendue jusqu'à ce que le palet bouge */me.cmd={f:0,t:0};me.backT=0;me.stuckT=0;me.flipT=0;aiRecov.reset();aiModel&&aiModel.reset();return`Exercice « ${AISCN.SCENARIOS[kind]} » placé : robot (${sc.robot.x.toFixed(1)} ; ${sc.robot.z.toFixed(1)}), palet (${sc.puck.x.toFixed(1)} ; ${sc.puck.z.toFixed(1)}).`}catch(err){console.error(err);return'Exercice impossible : '+err.message}}
  const aiEvalEnv={get dt(){return world.timestep},
  check(){const pads=padsList();return !hockeyMode||settings.teamSize!==1||settings.solo?'Évaluation : hockey 1v1 uniquement.':robots.some(R=>!isAI(R,pads))?'Lance la partie avec 0 joueur humain (réglage « Joueurs humains »).':null},
  begin(){aiEvalRun=true},end(){aiEvalRun=false;acc=0;if(aiRandom){Math.random=aiRandom;aiRandom=null}},
@@ -255,7 +718,7 @@ index 28f8640..cc845fb 100644
  step(){updateVehicle();world.step();hockeyTick(world.timestep)},settle:()=>aiModel?aiModel.settle():Promise.resolve(),
  state(){const pads=padsList();return{phase:match.phase,score:[...match.score],puck:aiPuck(),robots:robots.map(R=>({team:R.team,...aiBlock(R,pads),stuck:R.backT>0}))}}};
 -function aiRecTick(){if(!hockeyMode)return;if(aiRec===undefined){const en=AIREC.isEnabled(location.search,localStorage)&&!settings.solo&&(settings.teamSize===1||settings.teamSize===2),on=en&&settings.teamSize===1;aiRec=en?AIREC.mount(settings.teamSize===2?{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta,blocks:AIF.BLOCKS_2V2,extra:AIF.EXTRA_2V2}:{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta}):null;if(en&&!on)for(const k of['s1','s3','s4'])aiRec.sections[k].textContent='1v1 uniquement : en 2v2 seul l’enregistrement est disponible (② ).';if(on){aiModel=AIMODEL.mount({arena:HA,parent:aiRec.sections.s1,listParent:aiRec.sections.s4,ui:aiRec,getLevel:()=>settings.aiLevel,onChange:()=>aiRec.refresh(),onPlace:aiPlace});AIEVAL.mount({parent:aiRec.sections.s3,env:aiEvalEnv,model:aiModel,level:settings.aiLevel,arena:HA,unit:settings.unit})}}if(!aiRec||!aiRec.recording)return;if(!match||match.phase!=='play'){aiRec.pause(match?.phase==='ended');return}aiRec.tick(world.timestep,aiFrame)}
-+function aiRecTick(){if(!hockeyMode)return;if(aiRec===undefined){const en=AIREC.isEnabled(location.search,localStorage)&&!settings.solo&&(settings.teamSize===1||settings.teamSize===2),on=en&&settings.teamSize===1;aiRec=en?AIREC.mount(settings.teamSize===2?{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta,blocks:AIF.BLOCKS_2V2,extra:AIF.EXTRA_2V2}:{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta}):null;if(en&&!on)for(const k of['s1','s3','s4'])aiRec.sections[k].textContent='1v1 uniquement : en 2v2 seul l’enregistrement est disponible (② ).';if(on){aiModel=AIMODEL.mount({arena:HA,parent:aiRec.sections.s1,listParent:aiRec.sections.s4,ui:aiRec,getLevel:()=>settings.aiLevel,onChange:()=>aiRec.refresh(),onPlace:aiPlace});AIEVAL.mount({parent:aiRec.sections.s3,env:aiEvalEnv,model:aiModel,level:settings.aiLevel,arena:HA,unit:settings.unit})}}if(!aiRec||!aiRec.recording)return;const ph=match?.phase;if(!match||!(ph==='play'||ph==='goal'||ph==='reset'||(ph==='countdown'&&!aiEvalRun))){aiRec.pause(ph==='ended');return}aiRec.tick(world.timestep,aiFrame)}
++function aiRecTick(){if(!hockeyMode)return;if(aiRec===undefined){const en=AIREC.isEnabled(location.search,localStorage)&&!settings.solo&&(settings.teamSize===1||settings.teamSize===2),on=en&&settings.teamSize===1;aiRec=en?AIREC.mount(settings.teamSize===2?{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta,blocks:AIF.BLOCKS_2V2,extra:AIF.EXTRA_2V2}:{settings,arena:HA,getFrame:aiFrame,getMeta:aiMeta}):null;if(en&&!on)for(const k of['s1','s3','s4'])aiRec.sections[k].textContent='1v1 uniquement : en 2v2 seul l’enregistrement est disponible (② ).';if(on){aiModel=AIMODEL.mount({arena:HA,parent:aiRec.sections.s1,listParent:aiRec.sections.s4,ui:aiRec,getLevel:()=>settings.aiLevel,onChange:()=>aiRec.refresh(),onPlace:aiPlace,isPlaying:()=>!!match&&!H.isLocked(match)});AIEVAL.mount({parent:aiRec.sections.s3,env:aiEvalEnv,model:aiModel,level:settings.aiLevel,arena:HA,unit:settings.unit})}}if(!aiRec||!aiRec.recording)return;const ph=match?.phase;if(!match||!(ph==='play'||ph==='goal'||ph==='reset'||(ph==='countdown'&&!aiEvalRun))){aiRec.pause(ph==='ended');return}aiRec.tick(world.timestep,aiFrame)}
  function updateVehicle(){if(!started)return;const pads=hockeyMode?padsList():null;if(hockeyMode)readPadInputs();for(const R of robots){const hc=hockeyMode?hockeyCmd(R,pads):inputs();let c=hc;R.daggerModel=false;R.daggerQuiet=false;if(hockeyMode&&aiModel&&R.team===0&&!isAI(R,pads)){const sc=aiModel.seatCmd(R,world.timestep,hc,()=>aiInputs(R,pads));if(sc){c=sc.cmd;R.daggerModel=!sc.human;R.daggerQuiet=!!sc.quiet}}if(R===robots[0]){lastDrive=c.f;lastTurn=c.t}R.lastCmd=c;driveRobot(R,c.f,c.t)}aiRecTick()}
  
  let controlPreviewFrame=0;function previewControls(){readPadInputs();if(document.querySelector('#commandsPanel')&&!document.querySelector('#commandsPanel').classList.contains('hidden'))scanPad();controlPreviewFrame=requestAnimationFrame(previewControls)}requestAnimationFrame(previewControls);
@@ -273,3 +736,105 @@ index 28f8640..cc845fb 100644
  $('qAi').oninput=e=>{set('aiLevel',Number(e.target.value));sync()};
  $('qReset').onchange=e=>{set('puckReset',e.target.checked?1:0);sync()};
  addEventListener('gamepadconnected',()=>renderDevices(true));addEventListener('gamepaddisconnected',()=>renderDevices(true));
+diff --git a/training/EXPERIENCES.md b/training/EXPERIENCES.md
+new file mode 100644
+index 0000000..2a42eb7
+--- /dev/null
++++ b/training/EXPERIENCES.md
+@@ -0,0 +1,54 @@
++# Expériences A / B / C (pondération et règle de secours) — expérimental
++
++s0 (`models/comparaison_avec/ctrl1v1_20261204-005620-s0.*`) et tous les anciens modèles ne sont jamais modifiés : les nouveaux modèles sont écrits dans `models/experimental/` avec un nom horodaté.
++
++| Variante | Modèle | Règle de secours |
++|---|---|---|
++| **A** pondération seule | modèle entraîné avec `--smart-weights` | désactivée (`<id>`) |
++| **B** secours seul | s0 inchangé | activée (`ctrl1v1_20261204-005620-s0+secours`) |
++| **C** pondération + secours | le même modèle que A | activée (`<id A>+secours`) |
++| (témoin T) | même fine-tuning SANS pondération | désactivée |
++
++Le témoin T sert à savoir si un gain de A vient de la pondération ou simplement du fine-tuning supplémentaire.
++
++## 1. Entraîner A (et T)
++
++```bash
++SESS=sessions     # dossier avec TOUTES les sessions .jsonl (démonstrations rpl-1v1-* et corrections rpl-dagger-*)
++S0=models/comparaison_avec/ctrl1v1_20261204-005620-s0.pt
++
++# aperçu des poids sans entraîner
++node training/export_dataset.mjs $SESS -o dataset_A.json --smart-weights
++python3 training/train_1v1.py dataset_A.json --dry-run
++
++# A : pondération (3 graines pour mesurer la variabilité)
++python3 training/train_1v1.py dataset_A.json --init $S0 --lr 3e-4 --epochs 100 --seeds 3 --seed 50 --label "A pondéré" --out models/experimental
++
++# T : témoin, mêmes données sans pondération
++node training/export_dataset.mjs $SESS -o dataset_T.json
++python3 training/train_1v1.py dataset_T.json --init $S0 --lr 3e-4 --epochs 100 --seeds 3 --seed 60 --label "T témoin" --out models/experimental
++```
++
++Dans le dataset, `w` = (poids de session, ×2 pour les corrections DAgger) × (pondération normalisée à moyenne 1 par session). `X` et `Y` sont strictement identiques avec ou sans pondération (test automatisé).
++
++## 2. Comparer A, B, C dans le jeu
++
++1. Panneau ④ : importer le `.onnx` + `.json` de chaque modèle de `models/experimental/` (s0 est déjà là).
++2. Panneau Évaluer : cocher « Classement : ajouter aussi chaque modèle avec la règle de secours ».
++3. Choisir l'adversaire B (IA de base niv. 7 dégagement renforcé, ou ★ s0), **N ≥ 20**, même graine, puis « Classer les modèles cochés ».
++   Lignes à comparer : `s0`, `s0 + secours` (B), `A`, `A + secours` (C), `T`.
++4. Critères : temps inactif ↓, touches/min ↑, progression vers le but ↑, **poussées réussies / utiles** non dégradées, buts marqués/encaissés.
++5. Jouer à la main avec « 🤖 … + secours » dans « Mon robot » / « Adversaire » active la règle ; la version sans suffixe la désactive.
++
++## 3. Tests automatisés
++
++```bash
++node --test ai/weighting.test.js ai/rescue.test.js     # nouvelles fonctionnalités (18 tests)
++node --test ai/dagger.test.js hockey.test.js           # exercices, 3v3
++node --test                                            # tout (1 échec connu : copie parasite dagger.test.js à la racine)
++```
++
++## 4. Réglages
++
++`ai/weighting.js` → `WEIGHT_DEFAULTS` (fenêtres, boosts, `idleWeight`, `searchWeight`, bornes `floor`/`cap`).
++`ai/rescue.js` → `RESCUE_DEFAULTS` (`idleAfter` = 1 s, seuils de vitesse, `maxHold`, `cool`).
+diff --git a/training/export_dataset.mjs b/training/export_dataset.mjs
+index ce5f8af..89b0579 100644
+--- a/training/export_dataset.mjs
++++ b/training/export_dataset.mjs
+@@ -7,12 +7,14 @@ const args = process.argv.slice(2), oi = args.indexOf('-o'), out = oi >= 0 ? arg
+ const wi = args.indexOf('--dagger-weight'), daggerWeight = wi >= 0 ? +args.splice(wi, 2)[1] : 2;
+ const ni = args.indexOf('--no-dagger'), skipDagger = ni >= 0; if (ni >= 0) args.splice(ni, 1);   // --no-dagger : mêmes sessions SANS les corrections (expérience contrôlée)
+ const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.splice(ki, 1);   // --keep-neutral : désactive le nettoyage des corrections DAgger
++const si = args.indexOf('--smart-weights'), weighting = si >= 0; if (si >= 0) args.splice(si, 1);   // --smart-weights : pondération par contact / progression / inactivité (expérimental, ai/weighting.js)
+ const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
+ if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
+-const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger });
++const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting });
+ if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
+ fs.writeFileSync(out, JSON.stringify(d));
+ console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);
+ const pc = (v) => Math.round(v * 100) + ' %';
+ d.sessions.forEach((s) => console.log(`  ${s.name}: ${s.rows}${s.dagger ? `  (correction DAgger, poids ×${daggerWeight} ; lignes sans commande : ${pc(s.neutralBefore)} -> ${pc(s.neutralAfter)}, ${s.trimmed} retirées)` : `  (démonstration ; lignes sans commande : ${pc(s.neutralBefore)})`}`));
++if (weighting) d.sessions.forEach((s) => s.weights && console.log(`  poids ${s.name}: min ${s.weights.min} max ${s.weights.max} · valorisées ${s.weights.boosted} · réduites ${s.weights.reduced} · protégées ${s.weights.protect}`));
+ d.skipped.forEach((s) => console.warn(`  IGNORÉE ${s.name}: ${s.reason}`));
+diff --git a/training/train_1v1.py b/training/train_1v1.py
+index 544f215..8ad8677 100644
+--- a/training/train_1v1.py
++++ b/training/train_1v1.py
+@@ -117,7 +117,7 @@ def train(args):
+         'feature_names': d['feature_names'], 'feature_dim': len(d['feature_names']), 'outputs': ['f', 't'], 'hz': d['hz'], 'arena': d['arena'],
+         'label': args.label, 'parent': Path(args.init).stem if args.init else None,
+         'hyper': {k: getattr(args, k) for k in ('hidden', 'layers', 'epochs', 'lr', 'batch', 'loss', 'seed', 'no_mirror')},
+-        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum())}, 'metrics': metrics}, indent=1))
++        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum()), 'weighting': d.get('weighting')}, 'metrics': metrics}, indent=1))
+     print(f'-> {onnx_p}\n-> {json_p}\n-> {pt_p}')
+ 
+ 
+@@ -134,7 +134,7 @@ if __name__ == '__main__':
+     args = a.parse_args()
+     if args.dry_run:
+         d, Xt, Yt, Wt, Xv, Yv, _ = prepare(args)
+-        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f} | poids >1 : {int((Wt > 1).sum())}')
++        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f} | poids >1 : {int((Wt > 1).sum())} | poids moyen {Wt.mean():.2f} min {Wt.min():.2f} max {Wt.max():.2f}')
+     elif args.seeds > 1:
+         import copy
+         for sd in range(args.seed, args.seed + args.seeds):
