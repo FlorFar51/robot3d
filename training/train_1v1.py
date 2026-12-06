@@ -117,7 +117,7 @@ def train(args):
         'feature_names': d['feature_names'], 'feature_dim': len(d['feature_names']), 'outputs': ['f', 't'], 'hz': d['hz'], 'arena': d['arena'],
         'label': args.label, 'parent': Path(args.init).stem if args.init else None,
         'hyper': {k: getattr(args, k) for k in ('hidden', 'layers', 'epochs', 'lr', 'batch', 'loss', 'seed', 'no_mirror')},
-        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum())}, 'metrics': metrics}, indent=1))
+        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum()), 'weighting': d.get('weighting')}, 'metrics': metrics}, indent=1))
     print(f'-> {onnx_p}\n-> {json_p}\n-> {pt_p}')
 
 
@@ -134,7 +134,7 @@ if __name__ == '__main__':
     args = a.parse_args()
     if args.dry_run:
         d, Xt, Yt, Wt, Xv, Yv, _ = prepare(args)
-        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f} | poids >1 : {int((Wt > 1).sum())}')
+        print(f'train {Xt.shape} val {Xv.shape} | |f| moyen {np.abs(Yt[:,0]).mean():.2f} |t| moyen {np.abs(Yt[:,1]).mean():.2f} | poids >1 : {int((Wt > 1).sum())} | poids moyen {Wt.mean():.2f} min {Wt.min():.2f} max {Wt.max():.2f}')
     elif args.seeds > 1:
         import copy
         for sd in range(args.seed, args.seed + args.seeds):
