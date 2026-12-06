@@ -23,7 +23,18 @@ function trimNeutral(items, pad) {
   return items.filter((_, i) => keep[i]);
 }
 
-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false } = {}) {
+// Lignes « poussée contre un obstacle » : le robot est à l'arrêt (< 0,3 × unit/s) alors que le pilote donne un appui franc (|f| > 0,5) pendant au moins 0,5 s.
+// Ces cibles n'apprennent rien d'utile (le robot ne bouge pas) et pèsent lourd dans les sessions de reprise de blocage. Option `dropBlocked`.
+export const BLOCK_SPEED = 0.3, BLOCK_MIN_ROWS = 15;
+export function dropBlockedRuns(items) {
+  for (let a = 0; a < items.length;) {
+    let b = a; while (b + 1 < items.length && items[b + 1].bl === items[a].bl && items[b + 1].idx === items[b].idx + 1) b++;
+    if (items[a].bl && b - a + 1 >= BLOCK_MIN_ROWS) items.splice(a, b - a + 1); else a = b + 1;
+  }
+  return items;
+}
+
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false } = {}) {
   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
   texts.forEach((txt, k) => {
     const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
@@ -42,8 +53,9 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
       prev = { seg: f.seg, f: me.f, t: me.t };
       if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
       if (last !== idx - 1) run++; last = idx;
-      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1 });
+      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1, bl: Math.hypot(me.vx, me.vz) < BLOCK_SPEED * (d.arena.unit || 1) && Math.abs(me.f) > 0.5, idx });
     });
+    if (dropBlocked) dropBlockedRuns(items);
     const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
     const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;   // moyenne 1 par session : le poids ×daggerWeight de la session est conservé
     kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); });
