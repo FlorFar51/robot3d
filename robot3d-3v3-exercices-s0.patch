@@ -1,5 +1,5 @@
 diff --git a/PROJECT_CONTEXT.md b/PROJECT_CONTEXT.md
-index 2cef421..782581b 100644
+index 2cef421..53b0b77 100644
 --- a/PROJECT_CONTEXT.md
 +++ b/PROJECT_CONTEXT.md
 @@ -1,6 +1,6 @@
@@ -10,7 +10,7 @@ index 2cef421..782581b 100644
  
  ## 1. Architecture
  
-@@ -304,3 +304,21 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
+@@ -304,3 +304,24 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
  - Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
  - NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
  - Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
@@ -32,6 +32,9 @@ index 2cef421..782581b 100644
 +
 +## 06/12/2026 — Audit des sessions
 +- `training/audit_sessions.mjs` (+ `export_dataset.mjs --exclude … --drop-blocked`, `buildDataset({ dropBlocked })`) : sessions 22-46-15 et 22-51-52 écartées (recul 48-53 %, 7-11 % de poussées à l'arrêt, 2-4× plus éloignées de s0) ; s51 (dagger6) les avait intégrées (accord de signe de f en validation 0,899 contre 0,935 pour s30-s34).
++
++## 06/12/2026 — Référence IA de base
++- `ai/baseref.js` + `buildDataset({ ref })` / `export_dataset.mjs --ref-base [--ref-weight N] [--ref-all]` : états lents conduits par le modèle étiquetés par `hockey.aiCommand` (niveau 7, poids 0,3), champ `src` ('h'/'r') ; `train_1v1.py` garde ces lignes hors validation. Tests : `ai/baseref.test.js`.
 diff --git a/ai/audit.test.js b/ai/audit.test.js
 new file mode 100644
 index 0000000..aff05c8
@@ -63,6 +66,61 @@ index 0000000..aff05c8
 +  const b = auditSession(session(200, 100), 'b'); assert.ok(b.flags.some((f) => /arrêt/.test(f)), JSON.stringify(b.flags));
 +  const c = auditSession(session(0, 400, true), 'c'); assert.ok(c.flags.some((f) => /recul/.test(f)));
 +  assert.ok(auditSession(session(0, 40), 'd').flags.includes('trop courte'));
++});
+diff --git a/ai/baseref.js b/ai/baseref.js
+new file mode 100644
+index 0000000..34bee98
+--- /dev/null
++++ b/ai/baseref.js
+@@ -0,0 +1,11 @@
++// IA de base comme RÉFÉRENCE de comportement (expérimental). hockey.aiCommand est une fonction pure de l'état (aucune mémoire interne) :
++// on peut donc lui demander « que ferais-tu ici ? » pour n'importe quel état enregistré. On n'utilise que le cœur de décision (poursuite / placement derrière le palet),
++// sans le bruit de visée, le retard ni l'anti-blocage du jeu (ils dépendent du temps réel).
++import { aiCommand, aiProfile } from '../hockey.js';
++
++// mode 'slow' (défaut) : seulement les états où le robot conduit par le modèle est lent (< slowSpeed × unit), c.-à-d. inactivité / recherche ; 'all' : tous les états conduits par le modèle.
++export const REF_DEFAULTS = { weight: 0.3, level: 7, mode: 'slow', slowSpeed: 1.5 };
++export function baseCommand({ self, puck, arena, team = 0, level = REF_DEFAULTS.level }) {
++  const c = aiCommand({ self: { x: self.x, z: self.z, fx: self.fx, fz: self.fz }, team, slot: 0, n: 1, role: 'chase', puck, arena, profile: aiProfile(level) });
++  return [c.f, c.t];
++}
+diff --git a/ai/baseref.test.js b/ai/baseref.test.js
+new file mode 100644
+index 0000000..a75f60f
+--- /dev/null
++++ b/ai/baseref.test.js
+@@ -0,0 +1,32 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { baseCommand } from './baseref.js';
++import { buildDataset } from './dataset.js';
++import { createRecorder } from './recorder.js';
++
++const arena = { width: 1.65, length: 3.3, unit: 0.1 }, blk = (o = {}) => ({ x: 0, z: 1, fx: 0, fz: -1, vx: 0, vz: 0, w: 0, f: 0, t: 0, ctl: 0, ...o });
++
++test('IA de base en référence : mêmes conventions que le jeu (tourne vers le palet, avance quand aligné)', () => {
++  const at = (puck, self = {}) => baseCommand({ self: { x: 0, z: 1, fx: 0, fz: -1, ...self }, puck, arena, team: 0 });
++  assert.ok(at({ x: 0.4, z: -0.5 })[1] > 0, 'palet à droite : tourner à droite');
++  assert.ok(at({ x: -0.4, z: -0.5 })[1] < 0, 'palet à gauche : tourner à gauche');
++  assert.deepEqual(at({ x: 0, z: 1.4 }, { z: 0 }).map(Math.abs), [0, 1], 'palet dans le dos : pivoter sur place');
++  assert.ok(at({ x: 0, z: -1 })[0] < 0, 'palet en face : crochets en avant');
++  assert.deepEqual(at({ x: 0.3, z: -0.4 }), at({ x: 0.3, z: -0.4 }), 'fonction pure : même état, même commande');
++});
++
++// 20 lignes modèle lentes, 20 lignes modèle rapides, 20 lignes humaines
++const session = () => {
++  const r = createRecorder({ hz: 30 }); r.start({ team: 0, arena, hz: 30 });
++  for (let i = 0; i < 60; i++) r.tick(1 / 30, () => ({ team: 0, puck: { x: 0.3, z: -0.6, vx: 0, vz: 0 }, blocks: [blk(i < 20 ? { ctl: 2 } : i < 40 ? { ctl: 2, vz: -0.5, f: -1 } : { f: -1, vz: -0.5 }), blk({ x: 0.5, z: -1, ctl: 1 })] }));
++  return r.toJSONL();
++};
++test('dataset --ref : seuls les états lents conduits par le modèle sont étiquetés par l’IA de base, à poids faible', () => {
++  const a = buildDataset([session()]), b = buildDataset([session()], [], { ref: true });
++  assert.equal(b.src.filter((s) => s === 'r').length, 20); assert.equal(b.src.filter((s) => s === 'h').length, 20);
++  assert.deepEqual(b.X.slice(0, 20), a.X); assert.deepEqual(b.Y.slice(0, 20), a.Y, 'les lignes humaines sont inchangées');
++  const k = b.src.indexOf('r'); assert.equal(b.w[k], 0.3);
++  assert.deepEqual(b.Y[k], baseCommand({ self: blk(), puck: { x: 0.3, z: -0.6 }, arena, team: 0 }).map((v) => Math.round(v * 1e5) / 1e5));
++  assert.equal(buildDataset([session()], [], { ref: { mode: 'all', weight: 0.1 } }).src.filter((s) => s === 'r').length, 40);
++  assert.ok(!buildDataset([session()]).src.includes('r') && !('ref' in a), 'option désactivée par défaut');
 +});
 diff --git a/ai/dagger.test.js b/ai/dagger.test.js
 index 35f3134..c02c50e 100644
@@ -97,22 +155,24 @@ index 35f3134..c02c50e 100644
    const a = { width: 6, length: 10, team: 0 };
    for (const k of Object.keys(SCENARIOS)) for (let i = 0; i < 50; i++) {
 diff --git a/ai/dataset.js b/ai/dataset.js
-index b9ffdd5..1df6565 100644
+index b9ffdd5..3531088 100644
 --- a/ai/dataset.js
 +++ b/ai/dataset.js
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,8 @@
  // Anti-fuite : la commande « précédente » en entrée = commande de la ligne précédente du même segment (0 au début), jamais la cible de la ligne.
  import { rowToFrame, egoFeatures, FEATURE_NAMES } from './features.js';
  import { parseJSONL } from './recorder.js';
 +import { rowWeights, normalizeMean } from './weighting.js';
++import { baseCommand, REF_DEFAULTS } from './baseref.js';
  
  const r5 = (v) => Math.round(v * 1e5) / 1e5;
  
-@@ -22,7 +23,18 @@ function trimNeutral(items, pad) {
+@@ -22,26 +24,47 @@ function trimNeutral(items, pad) {
    return items.filter((_, i) => keep[i]);
  }
  
 -export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false } = {}) {
+-  const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
 +// Lignes « poussée contre un obstacle » : le robot est à l'arrêt (< 0,3 × unit/s) alors que le pilote donne un appui franc (|f| > 0,5) pendant au moins 0,5 s.
 +// Ces cibles n'apprennent rien d'utile (le robot ne bouge pas) et pèsent lourd dans les sessions de reprise de blocage. Option `dropBlocked`.
 +export const BLOCK_SPEED = 0.3, BLOCK_MIN_ROWS = 15;
@@ -124,23 +184,26 @@ index b9ffdd5..1df6565 100644
 +  return items;
 +}
 +
-+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false } = {}) {
-   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], sessions: [], skipped: [] };
++export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false, ref = false } = {}) {
++  const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], src: [], sessions: [], skipped: [] };   // src : 'h' = démonstration humaine, 'r' = état du modèle étiqueté par l'IA de base (option ref)
++  const rf = ref ? { ...REF_DEFAULTS, ...(ref === true ? {} : ref) } : null; if (rf) d.ref = { version: 1, ...rf };
    texts.forEach((txt, k) => {
      const name = names[k] ?? `session${k}`, { header, rows } = parseJSONL(txt), a = header.arena;
-@@ -30,6 +42,10 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
+     if (header.mode !== '1v1' || header.schema !== 1) return d.skipped.push({ name, reason: 'mode/schema' });
      if (skipDagger && header.dagger) return d.skipped.push({ name, reason: 'corrections DAgger exclues (--no-dagger)' });
      if (!d.arena) { d.arena = { width: a.width, length: a.length, unit: a.unit || 1 }; d.hz = header.hz; }
      if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
+-    let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
 +    // Pondération optionnelle (futur autorisé pour le POIDS seulement ; X est calculé comme avant, sans le futur).
 +    const wopt = weighting ? (weighting === true ? {} : weighting) : null, frames = wopt ? rows.map((r) => { const f = rowToFrame(r, 2); return { seg: f.seg, puck: f.puck, self: f.blocks[0] }; }) : null;
 +    const mw = wopt ? rowWeights(frames, { team: header.team, arena: d.arena, hz: header.hz, ...wopt }) : null;
 +    if (mw && !d.weighting) d.weighting = { version: 1, ...mw.params };
-     let prev = null, last = -2, run = -1; const items = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
++    let prev = null, last = -2, run = -1; const items = [], refItems = [], wt = header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
      rows.forEach((row, idx) => {
        const f = rowToFrame(row, 2), [me, op] = f.blocks;
-@@ -37,11 +53,14 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
+       const p = prev && prev.seg === f.seg ? prev : { f: 0, t: 0 };
        prev = { seg: f.seg, f: me.f, t: me.t };
++      if (rf && me.ctl === 2 && (rf.mode === 'all' || Math.hypot(me.vx, me.vz) < rf.slowSpeed * (d.arena.unit || 1))) refItems.push({ x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: baseCommand({ self: me, puck: f.puck, arena: d.arena, team: header.team, level: rf.level }).map(r5) });
        if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
        if (last !== idx - 1) run++; last = idx;
 -      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t] });
@@ -151,9 +214,10 @@ index b9ffdd5..1df6565 100644
 -    for (const i of kept) { d.X.push(i.x); d.Y.push(i.y); d.w.push(wt); d.sid.push(d.sessions.length); }
 -    d.sessions.push({ name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
 +    const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;   // moyenne 1 par session : le poids ×daggerWeight de la session est conservé
-+    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); });
++    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); d.src.push('h'); });
++    for (const i of refItems) { d.X.push(i.x); d.Y.push(i.y); d.w.push(rf.weight); d.sid.push(d.sessions.length); d.src.push('r'); }   // états sans démonstration : l'IA de base sert de référence, à poids faible
 +    const ws = mult ? { min: +Math.min(...mult).toFixed(2), max: +Math.max(...mult).toFixed(2), boosted: mult.filter((v) => v > 1.25).length, reduced: mult.filter((v) => v < 0.8).length, ...mw.info } : undefined;
-+    d.sessions.push({ weights: ws, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
++    d.sessions.push({ weights: ws, refRows: refItems.length, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
    });
    return d;
  }
@@ -785,10 +849,10 @@ index 28f8640..2eb5c41 100644
  addEventListener('gamepadconnected',()=>renderDevices(true));addEventListener('gamepaddisconnected',()=>renderDevices(true));
 diff --git a/training/EXPERIENCES.md b/training/EXPERIENCES.md
 new file mode 100644
-index 0000000..29102a2
+index 0000000..80a1bea
 --- /dev/null
 +++ b/training/EXPERIENCES.md
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,77 @@
 +# Expériences A / B / C (pondération et règle de secours) — expérimental
 +
 +s0 (`models/comparaison_avec/ctrl1v1_20261204-005620-s0.*`) et tous les anciens modèles ne sont jamais modifiés : les nouveaux modèles sont écrits dans `models/experimental/` avec un nom horodaté.
@@ -811,6 +875,19 @@ index 0000000..29102a2
 +
 +`--drop-blocked` retire les poussées franches (|f| > 0,5) pendant ≥ 0,5 s alors que le robot est à l'arrêt (contre un mur ou l'adversaire) : le robot ne bouge pas, donc la cible n'enseigne rien.
 +Les anciennes sessions d'exercices contiennent des « téléportations sans pause » : c'est corrigé à l'enregistrement (`aiPlace` coupe le segment) ; la pondération les ignore déjà.
++
++## 0b. Variante R (expérimentale) : l'IA de base comme référence
++
++`--ref-base` ajoute, pour les états **lents ou arrêtés conduits par le modèle** (donc sans démonstration de ta part), la commande que donnerait l'IA de base niveau 7 (`ai/baseref.js`, fonction pure `hockey.aiCommand`), à poids faible (0,3). Ces lignes ne sont jamais dans la validation (le script d'entraînement les garde en entraînement).
++
++```bash
++node training/export_dataset.mjs $SESS --exclude <sessions suspectes> --drop-blocked --ref-base -o dataset_R.json
++# variantes : --ref-weight 0.1   --ref-all (tous les états du modèle, pas seulement les lents : plus risqué)
++python3 training/train_1v1.py dataset_R.json --init $S0 --lr 3e-4 --epochs 100 --seeds 3 --seed 70 --label "R référence base" --out models/experimental
++```
++
++Sur tes données : 2 567 états lents conduits par s0 ; s0 y est quasi immobile 34 % du temps (|t| moyen 0,11) contre 0 % pour l'IA de base (|t| 0,70) ; même sens d'avance dans 94 % des cas. Combinable avec `--smart-weights` et avec la règle de secours.
++Limites : l'IA de base ne connaît ni l'anti-blocage ni les pièges du jeu ; avec `--ref-all` elle tire s0 vers un style plus lent (|f| 0,15 contre 0,60).
 +
 +## 1. Entraîner A (et T)
 +
@@ -897,21 +974,23 @@ index 0000000..e2c3bc0
 +  if (bad.length) console.log(`Pour les exclure : node training/export_dataset.mjs <dossier> --exclude ${bad.map((r) => r.name).join(',')} --drop-blocked -o dataset_propre.json`);
 +}
 diff --git a/training/export_dataset.mjs b/training/export_dataset.mjs
-index ce5f8af..3302930 100644
+index ce5f8af..80bfff3 100644
 --- a/training/export_dataset.mjs
 +++ b/training/export_dataset.mjs
-@@ -7,12 +7,17 @@ const args = process.argv.slice(2), oi = args.indexOf('-o'), out = oi >= 0 ? arg
+@@ -7,12 +7,19 @@ const args = process.argv.slice(2), oi = args.indexOf('-o'), out = oi >= 0 ? arg
  const wi = args.indexOf('--dagger-weight'), daggerWeight = wi >= 0 ? +args.splice(wi, 2)[1] : 2;
  const ni = args.indexOf('--no-dagger'), skipDagger = ni >= 0; if (ni >= 0) args.splice(ni, 1);   // --no-dagger : mêmes sessions SANS les corrections (expérience contrôlée)
  const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.splice(ki, 1);   // --keep-neutral : désactive le nettoyage des corrections DAgger
 +const si = args.indexOf('--smart-weights'), weighting = si >= 0; if (si >= 0) args.splice(si, 1);   // --smart-weights : pondération par contact / progression / inactivité (expérimental, ai/weighting.js)
 +const xi = args.indexOf('--exclude'), excluded = xi >= 0 ? args.splice(xi, 2)[1].split(',') : [];   // --exclude a.jsonl,b.jsonl : sessions écartées (voir audit_sessions.mjs)
 +const bi = args.indexOf('--drop-blocked'), dropBlocked = bi >= 0; if (bi >= 0) args.splice(bi, 1);   // --drop-blocked : retire les poussées franches alors que le robot est à l'arrêt
++const ri = args.indexOf('--ref-base'), refBase = ri >= 0; if (ri >= 0) args.splice(ri, 1);   // --ref-base : états conduits par le modèle étiquetés par l'IA de base (poids 0,3, niveau 7) — expérimental
++const rw = args.indexOf('--ref-weight'), refWeight = rw >= 0 ? +args.splice(rw, 2)[1] : undefined, rm = args.indexOf('--ref-all'), refAll = rm >= 0; if (rm >= 0) args.splice(rm, 1);   // --ref-weight 0.3 ; --ref-all : tous les états du modèle (défaut : seulement les états lents)
  const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
  if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
 -const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger });
 +files.splice(0, files.length, ...files.filter((f) => !excluded.includes(path.basename(f))));
-+const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked });
++const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked, ref: refBase ? { ...(refWeight !== undefined ? { weight: refWeight } : {}), ...(refAll ? { mode: 'all' } : {}) } : false });
  if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
  fs.writeFileSync(out, JSON.stringify(d));
  console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);
@@ -920,19 +999,28 @@ index ce5f8af..3302930 100644
 +if (weighting) d.sessions.forEach((s) => s.weights && console.log(`  poids ${s.name}: min ${s.weights.min} max ${s.weights.max} · valorisées ${s.weights.boosted} · réduites ${s.weights.reduced} · protégées ${s.weights.protect}`));
  d.skipped.forEach((s) => console.warn(`  IGNORÉE ${s.name}: ${s.reason}`));
 diff --git a/training/train_1v1.py b/training/train_1v1.py
-index 544f215..8ad8677 100644
+index 544f215..b14620a 100644
 --- a/training/train_1v1.py
 +++ b/training/train_1v1.py
-@@ -117,7 +117,7 @@ def train(args):
+@@ -46,6 +46,8 @@ def mirror(X, Y, names):
+ def prepare(args):
+     d, X, Y, sid, sha, W = load(args.dataset)
+     tr, va = split(sid, len(X), d['sessions'])
++    isref = np.asarray(d.get('src', ['h'] * len(X))) == 'r'   # états étiquetés par l'IA de base : toujours en entraînement, jamais dans la validation
++    tr, va = tr | isref, va & ~isref
+     Xt, Yt, Wt = X[tr], Y[tr], W[tr]
+     if not args.no_mirror:
+         Xm, Ym = mirror(Xt, Yt, d['feature_names'])
+@@ -117,7 +119,7 @@ def train(args):
          'feature_names': d['feature_names'], 'feature_dim': len(d['feature_names']), 'outputs': ['f', 't'], 'hz': d['hz'], 'arena': d['arena'],
          'label': args.label, 'parent': Path(args.init).stem if args.init else None,
          'hyper': {k: getattr(args, k) for k in ('hidden', 'layers', 'epochs', 'lr', 'batch', 'loss', 'seed', 'no_mirror')},
 -        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum())}, 'metrics': metrics}, indent=1))
-+        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum()), 'weighting': d.get('weighting')}, 'metrics': metrics}, indent=1))
++        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum()), 'weighting': d.get('weighting'), 'ref': d.get('ref'), 'ref_rows': int((np.asarray(d.get('src', [])) == 'r').sum())}, 'metrics': metrics}, indent=1))
      print(f'-> {onnx_p}\n-> {json_p}\n-> {pt_p}')
  
  
-@@ -134,7 +134,7 @@ if __name__ == '__main__':
+@@ -134,7 +136,7 @@ if __name__ == '__main__':
      args = a.parse_args()
      if args.dry_run:
          d, Xt, Yt, Wt, Xv, Yv, _ = prepare(args)
