@@ -319,3 +319,6 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - `ai/rescue.js` : règle de secours (inactivité réelle > 1 s, palet atteignable, pivoter puis avancer derrière le palet, retour au réseau au contact ou en mouvement aligné, délai max 3 s + repos 1,5 s). Variante d'un modèle = id `<modèle>+secours` (aucun fichier de modèle modifié) ; choix dans les listes « Mon robot / Adversaire / Évaluer », classement avec case dédiée.
 - `aiPlace` coupe maintenant le segment d'enregistrement (le placement téléporte robot et palet).
 - Commandes et protocole : `training/EXPERIENCES.md`.
+
+## 06/12/2026 — Audit des sessions
+- `training/audit_sessions.mjs` (+ `export_dataset.mjs --exclude … --drop-blocked`, `buildDataset({ dropBlocked })`) : sessions 22-46-15 et 22-51-52 écartées (recul 48-53 %, 7-11 % de poussées à l'arrêt, 2-4× plus éloignées de s0) ; s51 (dagger6) les avait intégrées (accord de signe de f en validation 0,899 contre 0,935 pour s30-s34).
