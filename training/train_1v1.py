@@ -46,6 +46,8 @@ def mirror(X, Y, names):
 def prepare(args):
     d, X, Y, sid, sha, W = load(args.dataset)
     tr, va = split(sid, len(X), d['sessions'])
+    isref = np.asarray(d.get('src', ['h'] * len(X))) == 'r'   # états étiquetés par l'IA de base : toujours en entraînement, jamais dans la validation
+    tr, va = tr | isref, va & ~isref
     Xt, Yt, Wt = X[tr], Y[tr], W[tr]
     if not args.no_mirror:
         Xm, Ym = mirror(Xt, Yt, d['feature_names'])
@@ -117,7 +119,7 @@ def train(args):
         'feature_names': d['feature_names'], 'feature_dim': len(d['feature_names']), 'outputs': ['f', 't'], 'hz': d['hz'], 'arena': d['arena'],
         'label': args.label, 'parent': Path(args.init).stem if args.init else None,
         'hyper': {k: getattr(args, k) for k in ('hidden', 'layers', 'epochs', 'lr', 'batch', 'loss', 'seed', 'no_mirror')},
-        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum()), 'weighting': d.get('weighting')}, 'metrics': metrics}, indent=1))
+        'dataset': {'sha256': sha, 'n_train': int(len(Xt)), 'n_val': int(len(Xv)), 'sessions': d['sessions'], 'dagger_rows': int((Wt > 1).sum()), 'weighting': d.get('weighting'), 'ref': d.get('ref'), 'ref_rows': int((np.asarray(d.get('src', [])) == 'r').sum())}, 'metrics': metrics}, indent=1))
     print(f'-> {onnx_p}\n-> {json_p}\n-> {pt_p}')
 
 

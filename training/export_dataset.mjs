@@ -10,10 +10,12 @@ const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.spli
 const si = args.indexOf('--smart-weights'), weighting = si >= 0; if (si >= 0) args.splice(si, 1);   // --smart-weights : pondération par contact / progression / inactivité (expérimental, ai/weighting.js)
 const xi = args.indexOf('--exclude'), excluded = xi >= 0 ? args.splice(xi, 2)[1].split(',') : [];   // --exclude a.jsonl,b.jsonl : sessions écartées (voir audit_sessions.mjs)
 const bi = args.indexOf('--drop-blocked'), dropBlocked = bi >= 0; if (bi >= 0) args.splice(bi, 1);   // --drop-blocked : retire les poussées franches alors que le robot est à l'arrêt
+const ri = args.indexOf('--ref-base'), refBase = ri >= 0; if (ri >= 0) args.splice(ri, 1);   // --ref-base : états conduits par le modèle étiquetés par l'IA de base (poids 0,3, niveau 7) — expérimental
+const rw = args.indexOf('--ref-weight'), refWeight = rw >= 0 ? +args.splice(rw, 2)[1] : undefined, rm = args.indexOf('--ref-all'), refAll = rm >= 0; if (rm >= 0) args.splice(rm, 1);   // --ref-weight 0.3 ; --ref-all : tous les états du modèle (défaut : seulement les états lents)
 const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
 if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
 files.splice(0, files.length, ...files.filter((f) => !excluded.includes(path.basename(f))));
-const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked });
+const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked, ref: refBase ? { ...(refWeight !== undefined ? { weight: refWeight } : {}), ...(refAll ? { mode: 'all' } : {}) } : false });
 if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
 fs.writeFileSync(out, JSON.stringify(d));
 console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);

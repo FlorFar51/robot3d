@@ -21,6 +21,19 @@ node training/export_dataset.mjs $SESS --exclude <a.jsonl,b.jsonl> --drop-blocke
 `--drop-blocked` retire les poussées franches (|f| > 0,5) pendant ≥ 0,5 s alors que le robot est à l'arrêt (contre un mur ou l'adversaire) : le robot ne bouge pas, donc la cible n'enseigne rien.
 Les anciennes sessions d'exercices contiennent des « téléportations sans pause » : c'est corrigé à l'enregistrement (`aiPlace` coupe le segment) ; la pondération les ignore déjà.
 
+## 0b. Variante R (expérimentale) : l'IA de base comme référence
+
+`--ref-base` ajoute, pour les états **lents ou arrêtés conduits par le modèle** (donc sans démonstration de ta part), la commande que donnerait l'IA de base niveau 7 (`ai/baseref.js`, fonction pure `hockey.aiCommand`), à poids faible (0,3). Ces lignes ne sont jamais dans la validation (le script d'entraînement les garde en entraînement).
+
+```bash
+node training/export_dataset.mjs $SESS --exclude <sessions suspectes> --drop-blocked --ref-base -o dataset_R.json
+# variantes : --ref-weight 0.1   --ref-all (tous les états du modèle, pas seulement les lents : plus risqué)
+python3 training/train_1v1.py dataset_R.json --init $S0 --lr 3e-4 --epochs 100 --seeds 3 --seed 70 --label "R référence base" --out models/experimental
+```
+
+Sur tes données : 2 567 états lents conduits par s0 ; s0 y est quasi immobile 34 % du temps (|t| moyen 0,11) contre 0 % pour l'IA de base (|t| 0,70) ; même sens d'avance dans 94 % des cas. Combinable avec `--smart-weights` et avec la règle de secours.
+Limites : l'IA de base ne connaît ni l'anti-blocage ni les pièges du jeu ; avec `--ref-all` elle tire s0 vers un style plus lent (|f| 0,15 contre 0,60).
+
 ## 1. Entraîner A (et T)
 
 ```bash
