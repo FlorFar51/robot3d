@@ -329,3 +329,12 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 ## 06/12/2026 — Évaluation plus rapide
 - Classement : arrêt anticipé (`earlyStopRule`, case cochée par défaut) : un candidat est écarté après ≥ 8 matchs (pairs) si le haut de son intervalle de confiance est sous le bas de celui du meilleur déjà évalué en entier ; signalé « ⏹ arrêté à k/N » dans le classement.
 - `aiEvalEnv.step` saute le compte à rebours et la pause d'égalité (phases verrouillées, ignorées par les métriques) ; les phases but/remise en jeu sont conservées (les robots s'y replacent). Tests : `ai/earlystop.test.js`.
+
+## 07/12/2026 — Secours : poussée au contact
+- Essai s0 + secours vs s0 (20 matchs) : touches/min 9,3 mais 0,2 m/touche, poussées réussies 11 %, progression 0,0 : la règle rendait la main au contact et s0 ne poussait pas. `rescue.js` : au contact, si le cap est à ±60° de la direction palet->but adverse, poussée (`pushMax` 1,2 s) avant retour au réseau ; `pushMax: 0` la désactive.
+
+## 07/12/2026 — Exercices pilotés
+- `ai/scenarios.js` : exercices `push`, `turn90`, `turn180`, `locate` (palet/robot tirés au hasard, géométrie testée sur le ring Micro). `buildDataset({ exercise: { share | mult, pattern } })` / `export_dataset.mjs --exercise-share 0.3` : les sessions dont le nom contient « exo » reçoivent un poids global qui fixe leur PART de la perte (ou un multiplicateur brut), `src` = 'e', jamais en validation (`train_1v1.py`), métadonnées dans `dataset.exercise`. Tests : `ai/exercise.test.js`.
+
+## 07/12/2026 — Enregistrement en mode Solo
+- `main.js` : l'enregistreur IA et les exercices sont disponibles en Solo (1v0). `aiFrame` fournit un adversaire fictif immobile à son point de départ (`H.startPose`) ; la méta de session porte `solo: true`. Non testé dans un navigateur.
