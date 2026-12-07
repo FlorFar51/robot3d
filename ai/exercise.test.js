@@ -35,3 +35,11 @@ test('nouveaux exercices : push, turn90, turn180, locate (ring Micro, cap et pal
       assert.ok(Math.abs(Math.abs(ang(t18)) - 180) < 0.5, `turn180 : ${ang(t18)}`);
     } }
 });
+
+test('exercices pilotés : les lignes de recul sont retirées (jamais apprises), les autres sessions gardent leur recul', () => {
+  const sess = (f) => { const r = createRecorder({ hz: 30 }); r.start({ team: 0, arena, hz: 30 }); for (let i = 0; i < 30; i++) r.tick(1 / 30, () => ({ team: 0, puck: { x: 0.2, z: -1, vx: 0, vz: 0 }, blocks: [blk({ f }), blk({ x: 0.5, z: -1, ctl: 1 })] })); return r.toJSONL(); };
+  const d = buildDataset([sess(0.8), sess(0.8)], ['rpl-1v1-a.jsonl', 'rpl-exo-b.jsonl'], { exercise: { share: 0.2 } });
+  assert.equal(d.src.filter((s) => s === 'e').length, 0); assert.equal(d.src.filter((s) => s === 'h').length, 30);   // recul de l'exercice retiré, session normale conservée
+  const keep = buildDataset([sess(-0.8)], ['rpl-exo-c.jsonl'], { exercise: { share: 0.2 } }); assert.equal(keep.src.filter((s) => s === 'e').length, 30);
+  assert.equal(buildDataset([sess(0.8)], ['rpl-exo-b.jsonl'], { exercise: { noBack: false } }).src.filter((s) => s === 'e').length, 30);
+});

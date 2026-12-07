@@ -56,6 +56,7 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
       const p = prev && prev.seg === f.seg ? prev : { f: 0, t: 0 };
       prev = { seg: f.seg, f: me.f, t: me.t };
       if (rf && me.ctl === 2 && (rf.mode === 'all' || Math.hypot(me.vx, me.vz) < rf.slowSpeed * (d.arena.unit || 1)) && Math.hypot(f.puck.x - me.x, f.puck.z - me.z) > rf.minDist * 1.3 * (d.arena.unit || 1)) refItems.push({ x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: baseCommand({ self: me, puck: f.puck, arena: d.arena, team: header.team, level: rf.level }).map(r5) });
+      if (isEx && ex.noBack !== false && me.f > 0.15) { d.exDropped = (d.exDropped || 0) + 1; return; }   // exercices pilotés : jamais de recul (on apprend à TOURNER vers le palet, pas à reculer vers lui)
       if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
       if (last !== idx - 1) run++; last = idx;
       items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1, bl: Math.hypot(me.vx, me.vz) < BLOCK_SPEED * (d.arena.unit || 1) && Math.abs(me.f) > 0.5, idx });
@@ -73,9 +74,9 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
   if (ex) {
     let we = 0, wo = 0, ne = 0; d.w.forEach((v, i) => { if (d.src[i] === 'e') { we += v; ne++; } else wo += v; });
     if (ne) {
-      const share = ex.share ?? 0.3, f = ex.mult ?? (share / (1 - share)) * wo / we;
+      const share = ex.share ?? 0.1, f = ex.mult ?? (share / (1 - share)) * wo / we;
       d.w = d.w.map((v, i) => (d.src[i] === 'e' ? +(v * f).toFixed(4) : v));
-      d.exercise = { version: 1, rows: ne, mult: +f.toFixed(2), share: +(f * we / (f * we + wo)).toFixed(3), requested: ex.mult !== undefined ? { mult: ex.mult } : { share } };
+      d.exercise = { version: 1, rows: ne, mult: +f.toFixed(2), share: +(f * we / (f * we + wo)).toFixed(3), requested: ex.mult !== undefined ? { mult: ex.mult } : { share }, droppedBack: d.exDropped || 0 };
     }
   }
   return d;
