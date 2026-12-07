@@ -98,6 +98,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     get seatModel() { return seatId ? { id: seatId, label: label(seatId) } : null; },
     get oppModel() { return oppId ? { id: oppId, label: label(oppId) } : null; },
     get models() { return models; }, label, subscribe: (f) => { subs.push(f); f(models); },
+    isCandidate: (R) => baseId(R.team===0?seatId:oppId)==='ctrl1v1_20261207-224255',
     drives: (R) => !!ctlFor(R.team),
     cmd: (R, dt, getInputs) => ctlFor(R.team).cmd(R.index, dt, getInputs),
     kind: (team) => (ctlFor(team) ? 'model' : 'base'),
