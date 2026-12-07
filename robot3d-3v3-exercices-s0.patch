@@ -1,5 +1,5 @@
 diff --git a/PROJECT_CONTEXT.md b/PROJECT_CONTEXT.md
-index 2cef421..e514530 100644
+index 2cef421..655a8dd 100644
 --- a/PROJECT_CONTEXT.md
 +++ b/PROJECT_CONTEXT.md
 @@ -1,6 +1,6 @@
@@ -10,7 +10,7 @@ index 2cef421..e514530 100644
  
  ## 1. Architecture
  
-@@ -304,3 +304,37 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
+@@ -304,3 +304,41 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
  - Corrigé : fin de correction (sticks au neutre) exclue de l'entraînement ; poids DAgger par défaut ×2. Touches/min de 4,3 à 7,2 après correction : l'inactivité était en partie due à ce défaut.
  - NON mesuré : variabilité d'un entraînement à l'autre. Comparer un modèle à un seul autre confond l'effet des corrections et le hasard de l'entraînement.
  - Outils ajoutés : `export_dataset.mjs --no-dagger`, `train_1v1.py --seeds N`, bouton « Classer tous les modèles » (section ③). Le critère de choix d'un modèle est le résultat en match, pas la perte de validation.
@@ -48,6 +48,10 @@ index 2cef421..e514530 100644
 +
 +## 07/12/2026 — Enregistrement en mode Solo
 +- `main.js` : l'enregistreur IA et les exercices sont disponibles en Solo (1v0). `aiFrame` fournit un adversaire fictif immobile à son point de départ (`H.startPose`) ; la méta de session porte `solo: true`. Non testé dans un navigateur.
++
++## 07/12/2026 — Audit de l'entraînement et de l'inférence
++- Vérifié sans anomalie : normalisation des modèles fine-tunés identique à s0 (écart 0,0), `mirror()` = vrai miroir physique (1 571 trames), perte pondérée normalisée, ONNX == PyTorch, `--init` repart des poids ET de la normalisation du parent.
++- Anomalie d'inférence corrigée : `loadPolicy` lançait `sess.run` en parallèle sur la même session quand deux robots jouent le même modèle (ex. s0 contre s0 + secours) et `createController` avalait l'erreur (le robot restait à sa dernière commande, donc immobile). Désormais appels sérialisés par session, `lastError` conservé et message « ⚠ Erreurs d'inférence (résultats NON fiables) » dans le panneau Évaluer. Test : `ai/policy.test.js`.
 diff --git a/ai/audit.test.js b/ai/audit.test.js
 new file mode 100644
 index 0000000..aff05c8
@@ -282,7 +286,7 @@ index 0000000..aff1925
 +  assert.match(formatRanking([{ label: 'A', s: full.summary }, { label: 'B', s, early: 'clairement derrière le meilleur' }], 20), /arrêté à 8\/20/);
 +});
 diff --git a/ai/eval-panel.js b/ai/eval-panel.js
-index b39a87f..9dd039b 100644
+index b39a87f..5693854 100644
 --- a/ai/eval-panel.js
 +++ b/ai/eval-panel.js
 @@ -1,6 +1,7 @@
@@ -294,7 +298,7 @@ index b39a87f..9dd039b 100644
  import { idbBackend, download } from './store.js';
  
  const yieldUI = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });   // non bridé en onglet masqué
-@@ -11,33 +12,35 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
+@@ -11,36 +12,39 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
    el.innerHTML = `<div class="hint">Matchs automatisés, avec 0 joueur humain (réglage « Joueurs humains »). Le candidat A joue contre l’adversaire B, côtés alternés. Avec N ≥ 20 le résultat devient fiable.</div>
      <div class="row"><label>Candidat A</label><select data-a></select></div><div class="row"><label>Adversaire B</label><select data-b></select></div>
      <div class="row"><label>N <input data-n type="number" min="2" max="200" value="20" style="width:48px"></label><label>niv. IA de base <input data-l type="number" min="1" max="10" value="${level}" style="width:40px"></label><label>graine <input data-s type="number" value="1234" style="width:62px"></label></div>
@@ -322,7 +326,7 @@ index b39a87f..9dd039b 100644
    }
    async function ranking() {   // chaque modèle (≠ B) contre B, mêmes N / niveau / graine : le critère de choix est le résultat en match, pas l'erreur de validation
 -    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, cands = model.models.filter((m) => m.id !== b && m.inc !== false), rows = [];
-+    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, bases = model.models.filter((m) => m.inc !== false).map((m) => m.id), cands = ($('[data-rk]').checked ? bases.flatMap((id) => [id, withRescue(id)]) : bases).filter((id) => id !== b), rows = [];
++    const n = +$('[data-n]').value | 0, lvl = +$('[data-l]').value | 0, seed = +$('[data-s]').value | 0, b = selB.value, bases = model.models.filter((m) => m.inc !== false).map((m) => m.id), cands = ($('[data-rk]').checked ? bases.flatMap((id) => [id, withRescue(id)]) : bases).filter((id) => id !== b), rows = [], errs = [];
      if (!cands.length) { pr.textContent = 'Aucun modèle coché à classer (cases en ④).'; return; }
      busy = true; stop = false; go.textContent = '■ Annuler'; out.hidden = true;
      try {
@@ -332,6 +336,7 @@ index b39a87f..9dd039b 100644
 +      for (const [i, id] of cands.entries()) {
 +        if (stop) break; await model.prepareEval(id, b);
 +        const rep = await runEvaluation({ env, n, level: lvl, seed, arenaL: arena.length, unit, yieldUI, cancelled: () => stop, shouldStop: (ms) => ($('[data-es]').checked ? earlyStopRule(rows.filter((r) => !r.early).sort((x, y) => y.s.score - x.s.score)[0]?.s)(ms) : false), onProgress: (k, t) => { pr.textContent = `Classement ${i + 1}/${cands.length} · ${model.label(id)} · match ${k}/${t}`; } });
++        { const er = model.evalErrors(); if (er.A || er.B) errs.push(`${model.label(id)} : candidat ${er.A}, adversaire ${er.B}${er.msg ? ' (' + er.msg.slice(0, 80) + ')' : ''}`); }
          if (!rep.n || stop) break;
 -        const la = model.label(m.id), lb = model.label(b); rows.push({ label: la, s: rep.summary });
 -        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id: m.id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
@@ -339,7 +344,20 @@ index b39a87f..9dd039b 100644
 +        Object.assign(rep, { label: `${la} vs ${lb} · niv.${lvl}`, A: { id, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
          await db.put({ id: `e_${Date.now().toString(36)}${i}`, created: rep.created, label: rep.label, W: rep.summary.W, D: rep.summary.D, L: rep.summary.L, score: rep.summary.score, n: rep.summary.n }, rep);
        }
-       if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n); out.hidden = false; }
+-      if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n); out.hidden = false; }
++      if (rows.length) { out.textContent = `Adversaire B : ${model.label(b)}${b ? '' : ` (niv. ${lvl})`}\n` + formatRanking(rows, n) + (errs.length ? '\n⚠ Erreurs d’inférence (résultats NON fiables) : ' + errs.join(' ; ') : ''); out.hidden = false; }
+       pr.textContent = stop ? 'Annulé (classement partiel).' : 'Terminé.'; renderHist();
+     } catch (e) { pr.textContent = 'Classement impossible : ' + e.message; }
+     model.endEval(); busy = false; go.textContent = '▶ Lancer';
+@@ -54,7 +58,7 @@ export function mount({ parent, env, model, level = 5, arena, unit = 1 }) {
+       if (!rep.n) { pr.textContent = 'Aucun match terminé.'; return; }
+       const la = model.label(a), lb = model.label(b), label = `${la} vs ${lb}` + (a === b && !a ? '' : '') + ` · niv.${lvl} · ${model.recovery ? 'dég.renforcé' : 'dég.classique'}`, s = rep.summary;
+       Object.assign(rep, { label, A: { id: a, label: la }, B: { id: b, label: lb }, recovery: model.recovery, created: new Date().toISOString(), arena: { width: arena.width, length: arena.length } });
+-      out.textContent = label + '\n' + formatSummary(s, [la, lb]); out.hidden = false; pr.textContent = stop ? 'Annulé (résultats partiels).' : 'Terminé.';
++      { const er = model.evalErrors(); out.textContent = label + '\n' + formatSummary(s, [la, lb]) + (er.A || er.B ? `\n⚠ Erreurs d’inférence : candidat ${er.A}, adversaire ${er.B}${er.msg ? ' (' + er.msg.slice(0, 80) + ')' : ''} — résultats NON fiables.` : ''); } out.hidden = false; pr.textContent = stop ? 'Annulé (résultats partiels).' : 'Terminé.';
+       await db.put({ id: `e_${Date.now().toString(36)}`, created: rep.created, label, W: s.W, D: s.D, L: s.L, score: s.score, n: s.n }, rep);
+       renderHist();
+     } catch (e) { pr.textContent = 'Évaluation impossible : ' + e.message; }
 diff --git a/ai/evaluate.js b/ai/evaluate.js
 index 6d31d61..089e833 100644
 --- a/ai/evaluate.js
@@ -445,7 +463,7 @@ index 0000000..a502d23
 +  assert.equal(buildDataset([sess(0.8)], ['rpl-exo-b.jsonl'], { exercise: { noBack: false } }).src.filter((s) => s === 'e').length, 30);
 +});
 diff --git a/ai/model-panel.js b/ai/model-panel.js
-index ecd9aa4..a9c2af9 100644
+index ecd9aa4..b0b2948 100644
 --- a/ai/model-panel.js
 +++ b/ai/model-panel.js
 @@ -2,19 +2,23 @@
@@ -497,6 +515,69 @@ index ecd9aa4..a9c2af9 100644
      if (seatId && !byId(seatId)) seatId = ''; if (oppId && !byId(oppId)) oppId = '';
      selS.value = seatId; selO.value = oppId;
      lq('[data-list]').innerHTML = models.map((m) => `<div class="row" data-m="${esc(m.id)}"><input type="checkbox" data-inc title="Inclure dans « Classer les modèles cochés »"${m.inc === false ? '' : ' checked'}><button data-ref title="Marquer comme référence">${m.ref ? '★' : '☆'}</button><input type="text" data-alias maxlength="40" value="${esc(m.alias || '')}" placeholder="${esc(m.id)}" style="flex:1;min-width:8em"><button data-del title="Retirer ce modèle du navigateur">✕</button>
+@@ -106,6 +113,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
+     settle: () => Promise.all([ev?.A, ev?.B, seat, opp].filter(Boolean).map((c) => c.settle())),
+     // --- évaluation : A (candidat) contre B, côtés alternés ---
+     async prepareEval(aId, bId) { ev = { A: await makeCtl(aId), B: await makeCtl(bId), focus: 0 }; summary(); },
++    evalErrors() { return { A: ev?.A?.errors || 0, B: ev?.B?.errors || 0, msg: ev?.A?.lastError || ev?.B?.lastError || '' }; },   // erreurs d'inférence avalées pendant l'évaluation
+     setEvalTeam(t) { if (ev) { ev.focus = t; ev.A?.reset(); ev.B?.reset(); } },
+     endEval() { ev = null; summary(); refreshSeatBadge(); },
+   };
+diff --git a/ai/policy.js b/ai/policy.js
+index 9b536a7..08d15dc 100644
+--- a/ai/policy.js
++++ b/ai/policy.js
+@@ -5,7 +5,13 @@ export async function loadPolicy(bytes, meta, ort) {
+   if (meta.kind !== 'ctrl1v1') throw new Error('Modèle incompatible (kind)');
+   if (meta.feature_names.join() !== FEATURE_NAMES.join()) throw new Error('Features du modèle ≠ features du jeu : réexporter le dataset et réentraîner');
+   const sess = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+-  return { meta, async run(feat) { const o = await sess.run({ features: new ort.Tensor('float32', Float32Array.from(feat), [1, feat.length]) }); return Array.from(o.cmd.data); } };
++  // Les appels sont SÉRIALISÉS par session : deux robots qui jouent le même modèle (ex. s0 contre s0 + secours) ne lancent plus deux sess.run en même temps sur la même session ONNX
++  // (ORT Web WASM ne garantit pas les appels concurrents ; l'échec était avalé en silence et le robot restait immobile).
++  let chain = Promise.resolve();
++  return { meta, run(feat) {
++    const job = chain.then(() => sess.run({ features: new ort.Tensor('float32', Float32Array.from(feat), [1, feat.length]) })).then((o) => Array.from(o.cmd.data));
++    chain = job.catch(() => {}); return job;
++  } };
+ }
+ 
+ const clamp = (v) => Math.max(-1, Math.min(1, v));
+@@ -14,7 +20,7 @@ const clamp = (v) => Math.max(-1, Math.min(1, v));
+ export function createController(policy, { hz = 30 } = {}) {
+   const st = new Map(), period = 1 / hz;
+   return {
+-    errors: 0,
++    errors: 0, lastError: null,
+     cmd(key, dt, getInputs) {
+       let s = st.get(key); if (!s) st.set(key, s = { t: period, busy: false, f: 0, tt: 0 });
+       s.t += dt;
+@@ -25,7 +31,7 @@ export function createController(policy, { hz = 30 } = {}) {
+           s.busy = true;
+           const feat = egoFeatures({ self: { ...i.self, f: s.f, t: s.tt }, opp: i.opp, puck: i.puck, arena: i.arena, team: i.team });
+           s.p = Promise.resolve().then(() => policy.run(feat)).then((o) => { if (o && Number.isFinite(o[0]) && Number.isFinite(o[1])) { s.f = clamp(o[0]); s.tt = clamp(o[1]); } })
+-            .catch(() => { this.errors++; }).finally(() => { s.busy = false; });
++            .catch((e) => { this.errors++; this.lastError = String((e && e.message) || e); }).finally(() => { s.busy = false; });
+         }
+       }
+       return { f: s.f, t: s.tt };
+diff --git a/ai/policy.test.js b/ai/policy.test.js
+index b8e6433..6d95323 100644
+--- a/ai/policy.test.js
++++ b/ai/policy.test.js
+@@ -72,3 +72,13 @@ test('loadPolicy refuse un modèle dont les features ne correspondent pas', asyn
+   await assert.rejects(loadPolicy(new ArrayBuffer(1), { kind: 'ctrl1v1', feature_names: ['a'] }, {}), /Features/);
+   await assert.rejects(loadPolicy(new ArrayBuffer(1), { kind: 'autre', feature_names: FEATURE_NAMES }, {}), /incompatible/);
+ });
++
++test('loadPolicy : les inférences sont sérialisées par session (jamais deux sess.run en même temps) et les erreurs sont conservées', async () => {
++  let running = 0, maxRunning = 0, fail = false;
++  const ort = { Tensor: class { constructor(t, d, s) { this.data = d; } }, InferenceSession: { create: async () => ({ run: async () => { running++; maxRunning = Math.max(maxRunning, running); await new Promise((r) => setTimeout(r, 5)); running--; if (fail) throw new Error('Session already started'); return { cmd: { data: [0.5, -0.5] } }; } }) } };
++  const { loadPolicy, createController } = await import('./policy.js'); const { FEATURE_NAMES } = await import('./features.js');
++  const pol = await loadPolicy(new Uint8Array(1), { kind: 'ctrl1v1', feature_names: FEATURE_NAMES }, ort), f = new Array(FEATURE_NAMES.length).fill(0);
++  await Promise.all([pol.run(f), pol.run(f), pol.run(f)]); assert.equal(maxRunning, 1, 'jamais d’appels concurrents');
++  fail = true; const c = createController(pol), gi = () => ({ self: { x: 0, z: 0, fx: 0, fz: -1, vx: 0, vz: 0, w: 0 }, opp: { x: 0, z: 1, fx: 0, fz: 1, vx: 0, vz: 0, w: 0 }, puck: { x: 0, z: 0.5, vx: 0, vz: 0 }, arena: { width: 1.65, length: 3.3, unit: 0.1 }, team: 0 });
++  c.cmd('a', 1, gi); await c.settle(); assert.equal(c.errors, 1); assert.match(c.lastError, /already started/);
++});
 diff --git a/ai/rescue.js b/ai/rescue.js
 new file mode 100644
 index 0000000..4d3c071
@@ -964,7 +1045,7 @@ index 0ca7700..289b916 100644
    'Coins du ring : rayon (règlement : 0,12 à 0,15 m)': 'Cantos do ringue: raio (regulamento: 0,12 a 0,15 m)',
    'Caméra latérale : hauteur': 'Câmera lateral: altura', 'Caméra latérale : éloignement du ring': 'Câmera lateral: distância do ringue',
 diff --git a/index.html b/index.html
-index c37a908..009c48a 100644
+index c37a908..917087a 100644
 --- a/index.html
 +++ b/index.html
 @@ -5,7 +5,7 @@
@@ -982,7 +1063,7 @@ index c37a908..009c48a 100644
  <script type="module" src="i18n.js"></script>
 -<script type="module" src="main.js?v=20261201-airec-v9"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
 \ No newline at end of file
-+<script type="module" src="main.js?v=20261207-solo-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
++<script type="module" src="main.js?v=20261207-infer-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
 \ No newline at end of file
 diff --git a/main.js b/main.js
 index 28f8640..ef03335 100644

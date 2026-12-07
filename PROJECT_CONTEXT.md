@@ -338,3 +338,7 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 07/12/2026 — Enregistrement en mode Solo
 - `main.js` : l'enregistreur IA et les exercices sont disponibles en Solo (1v0). `aiFrame` fournit un adversaire fictif immobile à son point de départ (`H.startPose`) ; la méta de session porte `solo: true`. Non testé dans un navigateur.
+
+## 07/12/2026 — Audit de l'entraînement et de l'inférence
+- Vérifié sans anomalie : normalisation des modèles fine-tunés identique à s0 (écart 0,0), `mirror()` = vrai miroir physique (1 571 trames), perte pondérée normalisée, ONNX == PyTorch, `--init` repart des poids ET de la normalisation du parent.
+- Anomalie d'inférence corrigée : `loadPolicy` lançait `sess.run` en parallèle sur la même session quand deux robots jouent le même modèle (ex. s0 contre s0 + secours) et `createController` avalait l'erreur (le robot restait à sa dernière commande, donc immobile). Désormais appels sérialisés par session, `lastError` conservé et message « ⚠ Erreurs d'inférence (résultats NON fiables) » dans le panneau Évaluer. Test : `ai/policy.test.js`.
