@@ -5,7 +5,13 @@ export async function loadPolicy(bytes, meta, ort) {
   if (meta.kind !== 'ctrl1v1') throw new Error('Modèle incompatible (kind)');
   if (meta.feature_names.join() !== FEATURE_NAMES.join()) throw new Error('Features du modèle ≠ features du jeu : réexporter le dataset et réentraîner');
   const sess = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
-  return { meta, async run(feat) { const o = await sess.run({ features: new ort.Tensor('float32', Float32Array.from(feat), [1, feat.length]) }); return Array.from(o.cmd.data); } };
+  // Les appels sont SÉRIALISÉS par session : deux robots qui jouent le même modèle (ex. s0 contre s0 + secours) ne lancent plus deux sess.run en même temps sur la même session ONNX
+  // (ORT Web WASM ne garantit pas les appels concurrents ; l'échec était avalé en silence et le robot restait immobile).
+  let chain = Promise.resolve();
+  return { meta, run(feat) {
+    const job = chain.then(() => sess.run({ features: new ort.Tensor('float32', Float32Array.from(feat), [1, feat.length]) })).then((o) => Array.from(o.cmd.data));
+    chain = job.catch(() => {}); return job;
+  } };
 }
 
 const clamp = (v) => Math.max(-1, Math.min(1, v));
@@ -14,7 +20,7 @@ const clamp = (v) => Math.max(-1, Math.min(1, v));
 export function createController(policy, { hz = 30 } = {}) {
   const st = new Map(), period = 1 / hz;
   return {
-    errors: 0,
+    errors: 0, lastError: null,
     cmd(key, dt, getInputs) {
       let s = st.get(key); if (!s) st.set(key, s = { t: period, busy: false, f: 0, tt: 0 });
       s.t += dt;
@@ -25,7 +31,7 @@ export function createController(policy, { hz = 30 } = {}) {
           s.busy = true;
           const feat = egoFeatures({ self: { ...i.self, f: s.f, t: s.tt }, opp: i.opp, puck: i.puck, arena: i.arena, team: i.team });
           s.p = Promise.resolve().then(() => policy.run(feat)).then((o) => { if (o && Number.isFinite(o[0]) && Number.isFinite(o[1])) { s.f = clamp(o[0]); s.tt = clamp(o[1]); } })
-            .catch(() => { this.errors++; }).finally(() => { s.busy = false; });
+            .catch((e) => { this.errors++; this.lastError = String((e && e.message) || e); }).finally(() => { s.busy = false; });
         }
       }
       return { f: s.f, t: s.tt };

@@ -98,7 +98,6 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     get seatModel() { return seatId ? { id: seatId, label: label(seatId) } : null; },
     get oppModel() { return oppId ? { id: oppId, label: label(oppId) } : null; },
     get models() { return models; }, label, subscribe: (f) => { subs.push(f); f(models); },
-    isCandidate: (R) => baseId(R.team===0?seatId:oppId)==='ctrl1v1_20261207-224255',
     drives: (R) => !!ctlFor(R.team),
     cmd: (R, dt, getInputs) => ctlFor(R.team).cmd(R.index, dt, getInputs),
     kind: (team) => (ctlFor(team) ? 'model' : 'base'),
@@ -114,6 +113,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     settle: () => Promise.all([ev?.A, ev?.B, seat, opp].filter(Boolean).map((c) => c.settle())),
     // --- évaluation : A (candidat) contre B, côtés alternés ---
     async prepareEval(aId, bId) { ev = { A: await makeCtl(aId), B: await makeCtl(bId), focus: 0 }; summary(); },
+    evalErrors() { return { A: ev?.A?.errors || 0, B: ev?.B?.errors || 0, msg: ev?.A?.lastError || ev?.B?.lastError || '' }; },   // erreurs d'inférence avalées pendant l'évaluation
     setEvalTeam(t) { if (ev) { ev.focus = t; ev.A?.reset(); ev.B?.reset(); } },
     endEval() { ev = null; summary(); refreshSeatBadge(); },
   };

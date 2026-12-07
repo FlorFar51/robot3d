@@ -72,3 +72,13 @@ test('loadPolicy refuse un modèle dont les features ne correspondent pas', asyn
   await assert.rejects(loadPolicy(new ArrayBuffer(1), { kind: 'ctrl1v1', feature_names: ['a'] }, {}), /Features/);
   await assert.rejects(loadPolicy(new ArrayBuffer(1), { kind: 'autre', feature_names: FEATURE_NAMES }, {}), /incompatible/);
 });
+
+test('loadPolicy : les inférences sont sérialisées par session (jamais deux sess.run en même temps) et les erreurs sont conservées', async () => {
+  let running = 0, maxRunning = 0, fail = false;
+  const ort = { Tensor: class { constructor(t, d, s) { this.data = d; } }, InferenceSession: { create: async () => ({ run: async () => { running++; maxRunning = Math.max(maxRunning, running); await new Promise((r) => setTimeout(r, 5)); running--; if (fail) throw new Error('Session already started'); return { cmd: { data: [0.5, -0.5] } }; } }) } };
+  const { loadPolicy, createController } = await import('./policy.js'); const { FEATURE_NAMES } = await import('./features.js');
+  const pol = await loadPolicy(new Uint8Array(1), { kind: 'ctrl1v1', feature_names: FEATURE_NAMES }, ort), f = new Array(FEATURE_NAMES.length).fill(0);
+  await Promise.all([pol.run(f), pol.run(f), pol.run(f)]); assert.equal(maxRunning, 1, 'jamais d’appels concurrents');
+  fail = true; const c = createController(pol), gi = () => ({ self: { x: 0, z: 0, fx: 0, fz: -1, vx: 0, vz: 0, w: 0 }, opp: { x: 0, z: 1, fx: 0, fz: 1, vx: 0, vz: 0, w: 0 }, puck: { x: 0, z: 0.5, vx: 0, vz: 0 }, arena: { width: 1.65, length: 3.3, unit: 0.1 }, team: 0 });
+  c.cmd('a', 1, gi); await c.settle(); assert.equal(c.errors, 1); assert.match(c.lastError, /already started/);
+});
