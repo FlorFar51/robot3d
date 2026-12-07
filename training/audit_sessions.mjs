@@ -26,7 +26,7 @@ export function auditSession(text, name = '') {
   return r;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.basename(process.argv[1]).toLowerCase() === 'audit_sessions.mjs') {
   const args = process.argv.slice(2), walk = (a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).flatMap((f) => walk(path.join(a, f))) : a.endsWith('.jsonl') ? [a] : []), files = args.flatMap(walk).sort((x, y) => path.basename(x).localeCompare(path.basename(y)));
   if (!files.length) { console.error('Usage : node training/audit_sessions.mjs <dossier | fichiers.jsonl> ...'); process.exit(1); }
   const res = files.map((f) => auditSession(fs.readFileSync(f, 'utf8'), path.basename(f))), pc = (v) => `${Math.round(100 * v)}`.padStart(3) + ' %';
