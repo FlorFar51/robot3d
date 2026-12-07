@@ -10,16 +10,19 @@ const ki = args.indexOf('--keep-neutral'), trim = ki < 0; if (ki >= 0) args.spli
 const si = args.indexOf('--smart-weights'), weighting = si >= 0; if (si >= 0) args.splice(si, 1);   // --smart-weights : pondération par contact / progression / inactivité (expérimental, ai/weighting.js)
 const xi = args.indexOf('--exclude'), excluded = xi >= 0 ? args.splice(xi, 2)[1].split(',') : [];   // --exclude a.jsonl,b.jsonl : sessions écartées (voir audit_sessions.mjs)
 const bi = args.indexOf('--drop-blocked'), dropBlocked = bi >= 0; if (bi >= 0) args.splice(bi, 1);   // --drop-blocked : retire les poussées franches alors que le robot est à l'arrêt
-const ri = args.indexOf('--ref-base'), refBase = ri >= 0; if (ri >= 0) args.splice(ri, 1);   // --ref-base : états conduits par le modèle étiquetés par l'IA de base (poids 0,3, niveau 7) — expérimental
+const ri = args.indexOf('--ref-base'), refBase = ri >= 0; if (ri >= 0) args.splice(ri, 1);   // --ref-base : états conduits par le modèle étiquetés par l'IA de base (poids 0,1, niveau 7, loin du palet) — expérimental
 const rw = args.indexOf('--ref-weight'), refWeight = rw >= 0 ? +args.splice(rw, 2)[1] : undefined, rm = args.indexOf('--ref-all'), refAll = rm >= 0; if (rm >= 0) args.splice(rm, 1);   // --ref-weight 0.3 ; --ref-all : tous les états du modèle (défaut : seulement les états lents)
+const es = args.indexOf('--exercise-share'), exShare = es >= 0 ? +args.splice(es, 2)[1] : undefined, em = args.indexOf('--exercise-mult'), exMult = em >= 0 ? +args.splice(em, 2)[1] : undefined, ep = args.indexOf('--exercise-pattern'), exPat = ep >= 0 ? args.splice(ep, 2)[1] : 'exo';   // sessions d'exercices pilotés = fichiers dont le nom contient « exo » ; --exercise-share 0.3 (part de la perte, recommandé) ou --exercise-mult N (multiplicateur brut)
+const exercise = exShare !== undefined || exMult !== undefined ? { pattern: exPat, ...(exShare !== undefined ? { share: exShare } : {}), ...(exMult !== undefined ? { mult: exMult } : {}) } : false;
 const files = args.flatMap((a) => (fs.statSync(a).isDirectory() ? fs.readdirSync(a).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(a, f)) : [a]));
 if (!files.length) { console.error('Aucune session. Usage : node training/export_dataset.mjs <fichiers.jsonl | dossier> [-o dataset.json]'); process.exit(1); }
 files.splice(0, files.length, ...files.filter((f) => !excluded.includes(path.basename(f))));
-const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked, ref: refBase ? { ...(refWeight !== undefined ? { weight: refWeight } : {}), ...(refAll ? { mode: 'all' } : {}) } : false });
+const d = buildDataset(files.map((f) => fs.readFileSync(f, 'utf8')), files.map((f) => path.basename(f)), { daggerWeight, trim, skipDagger, weighting, dropBlocked, exercise, ref: refBase ? { ...(refWeight !== undefined ? { weight: refWeight } : {}), ...(refAll ? { mode: 'all' } : {}) } : false });
 if (!d.X.length) { console.error('Aucune ligne humaine exploitable.'); console.error(d.skipped); process.exit(1); }
 fs.writeFileSync(out, JSON.stringify(d));
 console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${out}`);
 const pc = (v) => Math.round(v * 100) + ' %';
 d.sessions.forEach((s) => console.log(`  ${s.name}: ${s.rows}${s.dagger ? `  (correction DAgger, poids ×${daggerWeight} ; lignes sans commande : ${pc(s.neutralBefore)} -> ${pc(s.neutralAfter)}, ${s.trimmed} retirées)` : `  (démonstration ; lignes sans commande : ${pc(s.neutralBefore)})`}`));
 if (weighting) d.sessions.forEach((s) => s.weights && console.log(`  poids ${s.name}: min ${s.weights.min} max ${s.weights.max} · valorisées ${s.weights.boosted} · réduites ${s.weights.reduced} · protégées ${s.weights.protect}`));
+if (d.exercise) console.log(`exercices pilotés : ${d.exercise.rows} lignes, multiplicateur effectif ×${d.exercise.mult}, part du poids total ${Math.round(100 * d.exercise.share)} %${d.exercise.share > 0.5 ? '  ⚠ > 50 % : risque d’oublier le reste' : ''}`);
 d.skipped.forEach((s) => console.warn(`  IGNORÉE ${s.name}: ${s.reason}`));

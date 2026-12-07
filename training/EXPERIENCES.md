@@ -23,16 +23,32 @@ Les anciennes sessions d'exercices contiennent des « téléportations sans paus
 
 ## 0b. Variante R (expérimentale) : l'IA de base comme référence
 
-`--ref-base` ajoute, pour les états **lents ou arrêtés conduits par le modèle** (donc sans démonstration de ta part), la commande que donnerait l'IA de base niveau 7 (`ai/baseref.js`, fonction pure `hockey.aiCommand`), à poids faible (0,3). Ces lignes ne sont jamais dans la validation (le script d'entraînement les garde en entraînement).
+`--ref-base` ajoute, pour les états **lents ou arrêtés conduits par le modèle** (donc sans démonstration de ta part), la commande que donnerait l'IA de base niveau 7 (`ai/baseref.js`, fonction pure `hockey.aiCommand`), loin du palet seulement, à poids faible (0,1). Ces lignes ne sont jamais dans la validation (le script d'entraînement les garde en entraînement).
 
 ```bash
 node training/export_dataset.mjs $SESS --exclude <sessions suspectes> --drop-blocked --ref-base -o dataset_R.json
-# variantes : --ref-weight 0.1   --ref-all (tous les états du modèle, pas seulement les lents : plus risqué)
+# variantes : --ref-weight 0.05   --ref-all (tous les états du modèle, pas seulement les lents : plus risqué)
 python3 training/train_1v1.py dataset_R.json --init $S0 --lr 3e-4 --epochs 100 --seeds 3 --seed 70 --label "R référence base" --out models/experimental
 ```
 
 Sur tes données : 2 567 états lents conduits par s0 ; s0 y est quasi immobile 34 % du temps (|t| moyen 0,11) contre 0 % pour l'IA de base (|t| 0,70) ; même sens d'avance dans 94 % des cas. Combinable avec `--smart-weights` et avec la règle de secours.
+Essai s72 (référence sur TOUS les états lents, poids 0,3) : inactivité 8 % (contre 28 %) mais poussées réussies 24 %, progression -0,3 m/min, oscillations de cap ×5 : la référence s'appliquait aussi aux poussées lentes au contact. D'où la condition « loin du palet » et le poids 0,1.
 Limites : l'IA de base ne connaît ni l'anti-blocage ni les pièges du jeu ; avec `--ref-all` elle tire s0 vers un style plus lent (|f| 0,15 contre 0,60).
+
+## 0c. Exercices pilotés (toi seul au volant) comme référence forte
+
+Nouveaux exercices dans « Placer l'exercice » : **Pousser le palet en ligne droite**, **Tourner à 90° vers le palet**, **Demi-tour (palet derrière)**, **Repérer le palet (cap au hasard)** (+ les 5 existants). Position tirée au hasard à chaque placement (pas de mémorisation d'un seul départ).
+
+1. Passe en **mode Solo** (bouton « Solo » du menu : 1v0, sans adversaire), l'enregistreur et « Placer l'exercice » y sont maintenant disponibles. Les trames contiennent alors un adversaire fictif immobile à sa position de départ. Enregistre en pilotant toi-même (aucun modèle) : place l'exercice, fais le geste proprement, replace, recommence (≥ 30 répétitions par exercice, des deux côtés du ring).
+2. **Renomme chaque fichier avec « exo » dans le nom** (ex. `rpl-exo-demitour-01.jsonl`).
+3. Exporte en fixant la **part de la perte** que doivent représenter ces exercices :
+
+```bash
+node training/export_dataset.mjs $SESS --exclude <sessions suspectes> --drop-blocked --exercise-share 0.3 -o dataset_exo.json
+# ou un multiplicateur brut : --exercise-mult 100   (déconseillé : le script affiche la part obtenue et avertit au-delà de 50 %)
+```
+
+Pourquoi une part plutôt que ×100 / ×1000 : l'entraînement normalise par la somme des poids ; quelques milliers de lignes ×1000 deviendraient ~99 % de la perte et le modèle oublierait s0. Avec `--exercise-share 0.3`, le multiplicateur effectif (affiché) s'adapte au nombre de lignes enregistrées, et l'impact reste très fort. Ces lignes ne sont jamais dans la validation. Teste 0,2 puis 0,4 : au-delà de 0,5 le jeu général se dégrade.
 
 ## 1. Entraîner A (et T)
 
