@@ -24,5 +24,5 @@ console.log(`${d.X.length} échantillons, ${d.sessions.length} session(s) -> ${o
 const pc = (v) => Math.round(v * 100) + ' %';
 d.sessions.forEach((s) => console.log(`  ${s.name}: ${s.rows}${s.dagger ? `  (correction DAgger, poids ×${daggerWeight} ; lignes sans commande : ${pc(s.neutralBefore)} -> ${pc(s.neutralAfter)}, ${s.trimmed} retirées)` : `  (démonstration ; lignes sans commande : ${pc(s.neutralBefore)})`}`));
 if (weighting) d.sessions.forEach((s) => s.weights && console.log(`  poids ${s.name}: min ${s.weights.min} max ${s.weights.max} · valorisées ${s.weights.boosted} · réduites ${s.weights.reduced} · protégées ${s.weights.protect}`));
-if (d.exercise) console.log(`exercices pilotés : ${d.exercise.rows} lignes, multiplicateur effectif ×${d.exercise.mult}, part du poids total ${Math.round(100 * d.exercise.share)} %${d.exercise.share > 0.5 ? '  ⚠ > 50 % : risque d’oublier le reste' : ''}`);
+if (d.exercise) console.log(`exercices pilotés : ${d.exercise.rows} lignes (${d.exercise.droppedBack} lignes de recul retirées), multiplicateur effectif ×${d.exercise.mult}, part du poids total ${Math.round(100 * d.exercise.share)} %${d.exercise.share > 0.5 ? '  ⚠ > 50 % : risque d’oublier le reste' : ''}`);
 d.skipped.forEach((s) => console.warn(`  IGNORÉE ${s.name}: ${s.reason}`));
