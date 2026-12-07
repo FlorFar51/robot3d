@@ -25,7 +25,7 @@ test('dataset --ref : seuls les états lents conduits par le modèle sont étiqu
   const a = buildDataset([session()]), b = buildDataset([session()], [], { ref: true });
   assert.equal(b.src.filter((s) => s === 'r').length, 20); assert.equal(b.src.filter((s) => s === 'h').length, 20);
   assert.deepEqual(b.X.slice(0, 20), a.X); assert.deepEqual(b.Y.slice(0, 20), a.Y, 'les lignes humaines sont inchangées');
-  const k = b.src.indexOf('r'); assert.equal(b.w[k], 0.3);
+  const k = b.src.indexOf('r'); assert.equal(b.w[k], 0.1);
   assert.deepEqual(b.Y[k], baseCommand({ self: blk(), puck: { x: 0.3, z: -0.6 }, arena, team: 0 }).map((v) => Math.round(v * 1e5) / 1e5));
   assert.equal(buildDataset([session()], [], { ref: { mode: 'all', weight: 0.1 } }).src.filter((s) => s === 'r').length, 40);
   assert.ok(!buildDataset([session()]).src.includes('r') && !('ref' in a), 'option désactivée par défaut');

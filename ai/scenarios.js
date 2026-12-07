@@ -1,5 +1,6 @@
 // Exercices de placement : situations difficiles (collé au mur, dos au palet...) pour fabriquer des corrections DAgger ciblées. Pur.
-export const SCENARIOS = { wall: 'Collé au mur', corner: 'Coincé dans un coin', away: 'Dos au palet', far: 'Loin du palet', puckwall: 'Palet contre le mur' };
+export const SCENARIOS = { wall: 'Collé au mur', corner: 'Coincé dans un coin', away: 'Dos au palet', far: 'Loin du palet', puckwall: 'Palet contre le mur',
+  push: 'Pousser le palet en ligne droite', turn90: 'Tourner à 90° vers le palet', turn180: 'Demi-tour (palet derrière)', locate: 'Repérer le palet (cap au hasard)' };
 
 // Toutes les marges sont proportionnelles aux vraies dimensions : robotR = rayon du cercle qui entoure le robot (crochets compris), puckR = rayon du palet,
 // goalWidth = ouverture des buts. Les valeurs par défaut reproduisent l'ancien grand terrain ; le jeu passe celles du ring Micro (aiPlace dans main.js).
@@ -31,6 +32,27 @@ export function makeScenario(kind, { width, length, team = 0, robotR = 0.6, puck
   if (kind === 'puckwall') {
     const s = pick([-1, 1]), z = u(-hl * 0.4, hl * 0.4);
     return { robot: { x: 0, z: z + u(-1.7 * robotR, 1.7 * robotR), fx: s, fz: 0 }, puck: { x: s * (hw - 1.1 * puckR), z } };   // palet à 10 % de son rayon du mur
+  }
+  // --- exercices « pilotés » : démonstrations propres d'une compétence précise (ils servent de référence forte à l'entraînement, voir dataset.js `exercise`) ---
+  const inb = (p, m = 0) => Math.abs(p.x) <= hw - 2 * puckR - m && Math.abs(p.z) <= hl - 1.5 * robotR - m;   // palet dans le ring, loin du fond des buts
+  if (kind === 'push') {   // robot aligné derrière le palet, côté but adverse devant lui : pousser droit
+    const th = u(-0.14, 0.14), fx = Math.sin(th), fz = -own * Math.cos(th), x = u(-0.25 * hw, 0.25 * hw), z = own * u(0.2 * hl, 0.6 * hl);
+    return { robot: { x, z, fx, fz }, puck: { x: x + fx * 3.5 * robotR, z: z + fz * 3.5 * robotR } };
+  }
+  if (kind === 'turn90' || kind === 'turn180') {   // cap vers le but adverse ; palet exactement à 90° (gauche/droite) ou à 180° (derrière)
+    for (let i = 0; i < 40; i++) {
+      const r = { ...mid(), fx: 0, fz: -own }, d = u(4 * robotR, 7 * robotR);
+      const p = kind === 'turn180' ? { x: r.x, z: r.z + own * d } : { x: r.x + pick([-1, 1]) * d, z: r.z };
+      if (inb(p)) return { robot: r, puck: p };
+    }
+    const r = { x: 0, z: 0, fx: 0, fz: -own }; return { robot: r, puck: kind === 'turn180' ? { x: 0, z: own * 4 * robotR } : { x: 4 * robotR, z: 0 } };
+  }
+  if (kind === 'locate') {   // cap au hasard, palet à une distance et un gisement au hasard : repérer puis rejoindre
+    for (let i = 0; i < 60; i++) {
+      const a = u(0, 2 * Math.PI), r = { ...mid(), fx: Math.cos(a), fz: Math.sin(a) }, b = u(0, 2 * Math.PI), d = u(6 * robotR, 14 * robotR), p = { x: r.x + Math.cos(b) * d, z: r.z + Math.sin(b) * d };
+      if (inb(p)) return { robot: r, puck: p };
+    }
+    return { robot: { x: 0, z: own * 0.3 * hl, fx: 0, fz: own }, puck: { x: 0, z: -own * 0.3 * hl } };
   }
   throw new Error('exercice inconnu : ' + kind);
 }

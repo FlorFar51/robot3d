@@ -37,10 +37,24 @@ test('secours : palet inatteignable -> pas d’intervention', () => {
   assert.equal(run(createRescue(), 3, inp({ opp: { x: 0.2, z: 0.2 } })).active, false);
 });
 
-test('secours : retour au réseau au contact', () => {
+test('secours : au contact et orienté vers le but adverse -> poussée, puis retour au réseau', () => {
   const r = createRescue(); run(r, 1.2);
-  const o = all(r, 0.1, inp({ puck: { x: 0, z: 0.95 } }), { f: -1, t: 0.2 });
+  const push = all(r, 0.3, inp({ puck: { x: 0, z: 0.95 } }), { f: 0.5, t: 0 });   // robot en (0,1) cap -z, but adverse en -z
+  assert.ok(push.every((o) => o.active && o.cmd.f === -1 && /poussée/.test(o.reason)));
+  const end = all(r, 1.2, inp({ puck: { x: 0, z: 0.95 } }), { f: 0.5, t: 0 });   // au-delà de pushMax (1,2 s)
+  assert.ok(has(end, /contact/)); assert.deepEqual(end.at(-1).cmd, { f: 0.5, t: 0 });
+});
+
+test('secours : au contact mais orienté vers son propre but -> retour immédiat au réseau (pas de poussée à l’envers)', () => {
+  const r = createRescue(); run(r, 1.2, inp({ self: { fx: 0, fz: 1 }, puck: { x: 0, z: 1.4 } }));
+  const o = all(r, 0.1, inp({ self: { fx: 0, fz: 1 }, puck: { x: 0, z: 1.1 } }), { f: -1, t: 0.2 });
   assert.equal(o[0].active, false); assert.deepEqual(o[0].cmd, { f: -1, t: 0.2 }); assert.match(o[0].reason, /contact/);
+});
+
+test('secours : poussée désactivable (pushMax 0)', () => {
+  const r = createRescue({ pushMax: 0 }); run(r, 1.2);
+  const o = all(r, 0.1, inp({ puck: { x: 0, z: 0.95 } }), { f: -1, t: 0.2 });
+  assert.equal(o[0].active, false); assert.match(o[0].reason, /contact/);
 });
 
 test('secours : retour au réseau dès que le robot bouge, aligné sur le palet', () => {

@@ -17,6 +17,7 @@ export const RESCUE_DEFAULTS = {
   moveSpeed: 1.5, alignOk: 0.6,          // × unit ; rad : en mouvement et aligné -> retour au réseau
   blockSpeed: 0.3, blockAfter: 0.6, backFor: 0.5,   // robot aligné mais bloqué : reculer brièvement
   corridor: 2.5,      // × unit : demi-largeur du couloir robot->palet ; un adversaire dedans = chemin non libre
+  pushMax: 1.2, pushCos: 0.5,   // s ; cos : au contact, si le cap est dans ±60° de la direction palet->but adverse, on POUSSE (sinon retour immédiat au réseau). 0 = désactivé
   behind: 1.6, lead: 0.3,   // × unit : on vise un point derrière le palet (côté opposé au but adverse) ; s : anticipation du palet mobile
 };
 
@@ -34,7 +35,7 @@ export function reachable(inp, P = RESCUE_DEFAULTS) {
 
 export function createRescue(opts = {}) {
   const P = { ...RESCUE_DEFAULTS, ...opts }, st = new Map(), tot = { triggers: 0, handbacks: 0, time: 0 };
-  const get = (k) => st.get(k) || (st.set(k, { mode: 'net', idle: 0, t: 0, cool: 0, block: 0, back: 0 }), st.get(k));
+  const get = (k) => st.get(k) || (st.set(k, { mode: 'net', idle: 0, t: 0, cool: 0, block: 0, back: 0, push: 0 }), st.get(k));
   return {
     params: P, stats: () => ({ ...tot }),
     reset(key) { key === undefined ? st.clear() : st.delete(key); },
@@ -48,7 +49,7 @@ export function createRescue(opts = {}) {
         s.idle = spd < P.idleSpeed * U && !near && Math.abs(me.w || 0) < P.spinMax ? s.idle + dt : 0;   // inactivité réelle : immobile, hors contact, sans pivoter
         if (s.idle < P.idleAfter || s.cool > 0) return { cmd: net, active: false, reason: 'réseau' };
         const r = reachable(inp, P); if (!r.ok) return { cmd: net, active: false, reason: r.reason };
-        s.mode = 'rescue'; s.t = 0; s.block = 0; s.back = 0; tot.triggers++;
+        s.mode = 'rescue'; s.t = 0; s.block = 0; s.back = 0; s.push = 0; tot.triggers++;
       }
       s.t += dt; tot.time += dt;
       // cible : palet (avec anticipation), décalé derrière lui côté opposé au but adverse quand on en est loin
@@ -58,10 +59,18 @@ export function createRescue(opts = {}) {
       tx = clamp(tx, -W, W); tz = clamp(tz, -L, L);
       const ax = tx - me.x, az = tz - me.z, e = Math.atan2(me.fz * ax - me.fx * az, me.fx * ax + me.fz * az), ae = Math.abs(e), r = reachable(inp, P);
       let why = null;
+      if (near && P.pushMax > 0 && s.push < P.pushMax) {   // contact : pousser le palet vers le but adverse tant que le robot est bien orienté
+        const gx = -p.x, gv = gz - p.z, gl = Math.hypot(gx, gv) || 1, ux = gx / gl, uv = gv / gl;
+        if (me.fx * ux + me.fz * uv > P.pushCos) {
+          s.push += dt;
+          const bx = p.x + ux * 2 * U - me.x, bz = p.z + uv * 2 * U - me.z, e2 = Math.atan2(me.fz * bx - me.fx * bz, me.fx * bx + me.fz * bz);
+          return { cmd: { f: -1, t: clamp(-e2 * 1.6, -1, 1) }, active: true, reason: 'poussée vers le but' };
+        }
+      }
       if (near) why = 'contact'; else if (!r.ok) why = r.reason;
       else if (s.t >= P.maxHold) { why = 'délai max'; s.cool = P.cool; }
       else if (s.t >= P.minHold && spd >= P.moveSpeed * U && ae < P.alignOk) why = 'robot en mouvement et aligné';
-      if (why) { s.mode = 'net'; s.idle = 0; tot.handbacks++; return { cmd: net, active: false, reason: 'retour au réseau : ' + why }; }
+      if (why) { s.mode = 'net'; s.idle = 0; s.push = 0; tot.handbacks++; return { cmd: net, active: false, reason: 'retour au réseau : ' + why }; }
       if (s.back > 0) { s.back -= dt; return { cmd: { f: 1, t: e === 0 ? 1 : -Math.sign(e) }, active: true, reason: 'dégagement' }; }
       s.block = spd < P.blockSpeed * U && ae < P.alignOk ? s.block + dt : 0;   // aligné mais immobile : poussé contre un mur / un robot
       if (s.block >= P.blockAfter) { s.block = 0; s.back = P.backFor; }
