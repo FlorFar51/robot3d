@@ -35,7 +35,7 @@ export function dropBlockedRuns(items) {
   return items;
 }
 
-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false, ref = false, exercise = false } = {}) {
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false, ref = false, exercise = false, mix = null } = {}) {
   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], src: [], sessions: [], skipped: [] };   // src : 'h' = démonstration humaine, 'r' = état du modèle étiqueté par l'IA de base (option ref)
   const ex = exercise ? (typeof exercise === 'object' ? exercise : {}) : null, exPat = ex ? (ex.pattern instanceof RegExp ? ex.pattern : new RegExp(ex.pattern || 'exo', 'i')) : null;
   const rf = ref ? { ...REF_DEFAULTS, ...(ref === true ? {} : ref) } : null; if (rf) d.ref = { version: 1, ...rf };
@@ -71,13 +71,23 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
   });
   // Exercices pilotés : on fixe leur PART de la perte (share, recommandé) ou un multiplicateur brut (mult). Un multiplicateur ×100/×1000 donnerait à quelques milliers de lignes
   // presque toute la perte (le modèle oublierait le reste) ; `share` obtient le même effet « très fort » de façon contrôlée. Poids effectif enregistré dans d.exercise.
-  if (ex) {
+  if (ex && !mix) {
     let we = 0, wo = 0, ne = 0; d.w.forEach((v, i) => { if (d.src[i] === 'e') { we += v; ne++; } else wo += v; });
     if (ne) {
       const share = ex.share ?? 0.1, f = ex.mult ?? (share / (1 - share)) * wo / we;
       d.w = d.w.map((v, i) => (d.src[i] === 'e' ? +(v * f).toFixed(4) : v));
       d.exercise = { version: 1, rows: ne, mult: +f.toFixed(2), share: +(f * we / (f * we + wo)).toFixed(3), requested: ex.mult !== undefined ? { mult: ex.mult } : { share }, droppedBack: d.exDropped || 0 };
     }
+  }
+  // Composition du jeu de données : part de la perte de chaque groupe (démos humaines / corrections DAgger / exercices pilotés). Les lignes de référence IA de base ('r') ne sont pas touchées.
+  // Cause trouvée sur le candidat 224255 : 24 % démos, 46 % DAgger, 30 % exercices -> le modèle apprend surtout des manœuvres de reprise et des gestes isolés.
+  if (mix) {
+    const grp = (i) => (d.src[i] === 'e' ? 'exo' : d.src[i] === 'h' ? (d.sessions[d.sid[i]].dagger ? 'dagger' : 'demo') : null), W = { demo: 0, dagger: 0, exo: 0 };
+    d.w.forEach((v, i) => { const g = grp(i); if (g) W[g] += v; });
+    const T = Object.values(W).reduce((a, b) => a + b, 0), present = Object.keys(W).filter((g) => W[g] > 0 && (mix[g] ?? 0) > 0), S = present.reduce((a, g) => a + mix[g], 0);
+    const f = Object.fromEntries(present.map((g) => [g, (mix[g] / S) * T / W[g]]));
+    d.w = d.w.map((v, i) => { const g = grp(i); return g && f[g] ? +(v * f[g]).toFixed(4) : v; });
+    d.mix = { version: 1, requested: mix, factors: Object.fromEntries(present.map((g) => [g, +f[g].toFixed(3)])), rows: Object.fromEntries(['demo', 'dagger', 'exo'].map((g) => [g, d.w.filter((_, i) => grp(i) === g).length])) };
   }
   return d;
 }
