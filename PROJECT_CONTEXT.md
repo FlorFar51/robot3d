@@ -348,3 +348,6 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 - Calibrage sur les enregistrements : sessions humaines normales 40-140/min ; les 3 sessions écartées (22-46-15, 22-51-52, 22-54-18) ≈ −14 à 13/min ; lignes conduites par le modèle 45/min en moyenne (très variable sur peu de lignes).
 
 - Évaluation : `runEvaluation` calcule la récompense (`ai/reward.js`) pour chaque équipe pendant les phases play/goal/reset ; `summarize().reward` (par minute, candidat / adversaire), ligne « récompense (par min) » dans le détail et colonne « récomp » dans le classement. Test : `ai/rewardeval.test.js`.
+
+## 08/12/2026 — Composition des données (`--mix`)
+- Candidat 224255 : `parent` null (entraîné depuis zéro), parts de perte démos 24 % / DAgger 46 % / exercices 30 % (exercices avec recul : exporté avant `noBack`) -> 0 victoire sur 20, 80 % inactif, alors que hors jeu il ressemble à s0 (recul 21 % vs 20 %). `buildDataset({ mix })` / `export_dataset.mjs --mix demo=0.6,dagger=0.25,exo=0.15` fixe la part de la perte de chaque groupe. Test : `ai/mix.test.js`.
