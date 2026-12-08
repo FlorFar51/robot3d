@@ -1,4 +1,5 @@
 // Matchs automatisés : runner (env injecté, testable sans navigateur), agrégation, intervalle de confiance, mise en forme.
+import { createReward } from './reward.js';
 import { createTracker, addSums, emptySums, derive } from './metrics.js';
 
 export function wilson(p, n, z = 1.96) {
@@ -17,14 +18,15 @@ export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, un
     for (let i = 0; i < n && !cancelled(); i++) {
       const focus = i % 2;
       env.seed?.(seed + i); env.reset(focus, level);
-      const tr = createTracker({ dt: env.dt, unit, arenaL }); params = tr.params; let sim = 0, k = 0, last = now(), s;
+      const tr = createTracker({ dt: env.dt, unit, arenaL }); params = tr.params; let sim = 0, k = 0, last = now(), s, rsec = 0; const RW = [0, 1].map((team) => createReward({ team, arena: { length: arenaL, unit }, hz: 1 / env.dt }));
       for (;;) {
         env.step(); await env.settle(); s = env.state(); tr.update(s); sim += env.dt;
+        if (s.phase === 'play' || s.phase === 'goal' || s.phase === 'reset') { rsec += env.dt; RW.forEach((R, t) => s.robots[t] && R.step({ puck: s.puck, self: s.robots[t] })); }   // récompense (ai/reward.js) par équipe, mêmes phases que l'enregistreur
         if (s.phase === 'ended' || sim > maxSimSeconds) break;
         if (++k % 128 === 0 && now() - last > 40) { await yieldUI(); last = now(); if (cancelled()) break; }
       }
       if (cancelled()) break;
-      matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result() });
+      matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result(), reward: RW.map((R) => R.totals().sum), rewardSec: rsec });
       onProgress(matches.length, n);
       early = shouldStop(matches) || null; if (early) break;   // arrêt anticipé (voir earlyStopRule)
     }
@@ -58,6 +60,8 @@ export function summarize(matches) {
     for (const m of ms) { const a = m.score[side], b = m.score[1 - side]; a > b ? s.W++ : a < b ? s.L++ : s.D++; s.gf += a; s.ga += b; F = addSums(F, m.metrics[side]); O = addSums(O, m.metrics[1 - side]); }
     return { ...s, focus: derive(F), other: derive(O) };
   });
+  const rs = matches.filter((m) => m.reward && m.rewardSec > 0), secs = rs.reduce((a, m) => a + m.rewardSec, 0) / 60;   // récompense par minute de jeu
+  if (secs > 0) r.reward = { focus: rs.reduce((a, m) => a + m.reward[m.focus], 0) / secs, other: rs.reduce((a, m) => a + m.reward[1 - m.focus], 0) / secs };
   r.score = r.n ? (r.W + 0.5 * r.D) / r.n : 0; r.ci = wilson(r.score, r.n);
   r.focus = derive(F); r.other = derive(O);
   return r;
@@ -92,12 +96,13 @@ export function formatSummary(s, labels = ['Candidat', 'Adversaire']) {
   const head = `V-N-D ${s.W}-${s.D}-${s.L} · buts ${s.gf}-${s.ga} · score ${pc(s.score)} [IC95 ${pc(s.ci[0])}–${pc(s.ci[1])}] · ${s.n} matchs`;
   const side = (s.bySide || []).filter((x) => x.n).map((x) => `candidat côté ${x.side ? 'rouge' : 'bleu'}: ${x.W}-${x.D}-${x.L} buts ${x.gf}-${x.ga} | inactif ${pc(x.focus.idleFrac)}/${pc(x.other.idleFrac)} blocages/min ${f2(x.focus.stuckPerMin, 1)}/${f2(x.other.stuckPerMin, 1)}`);
   return [head, ...warnings(s).map((x) => '⚠ ' + x), ...side, `${''.padEnd(W)}${labels[0].slice(0, 12).padEnd(13)}${labels[1].slice(0, 12)}`,
-    ...ROWS.map(([l, k, d]) => `${l.padEnd(W)}${cell(s.focus[k], d).padEnd(13)}${cell(s.other[k], d)}`)].join('\n');
+    ...ROWS.map(([l, k, d]) => `${l.padEnd(W)}${cell(s.focus[k], d).padEnd(13)}${cell(s.other[k], d)}`),
+    ...(s.reward ? [`${'récompense (par min)'.padEnd(W)}${f2(s.reward.focus, 0).padEnd(13)}${f2(s.reward.other, 0)}`] : [])].join('\n');
 }
 
 // Classement de plusieurs candidats contre le même adversaire, mêmes conditions (même graine, même N). rows = [{ label, s: summary }]
 export function formatRanking(rows, n) {
   const gd = (r) => r.s.gf - r.s.ga, sorted = [...rows].sort((a, b) => b.s.score - a.s.score || gd(b) - gd(a)), top = sorted[0];
-  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}${r.early ? `  ⏹ arrêté à ${r.s.n}/${n} (${r.early})` : ''}`);
+  const lines = sorted.map((r, i) => `${String(i + 1).padStart(2)}. ${r.label.slice(0, 26).padEnd(27)} ${r.s.W}-${r.s.D}-${r.s.L}  buts ${r.s.gf}-${r.s.ga}  score ${pc(r.s.score)} [${pc(r.s.ci[0])}–${pc(r.s.ci[1])}]${i && r.s.ci[1] >= top.s.ci[0] ? '  ≈ 1er ?' : ''}  inactif ${pc(r.s.focus.idleFrac)}  progr ${f2(r.s.focus.progPerMin, 1)}${r.s.reward ? `  récomp ${f2(r.s.reward.focus, 0)}` : ''}${r.early ? `  ⏹ arrêté à ${r.s.n}/${n} (${r.early})` : ''}`);
   return [`Classement (N = ${n} matchs par candidat, mêmes graines)`, ...lines, '≈ 1er ? : intervalle compatible avec le premier, l’écart n’est pas démontré.'].join('\n');
 }
