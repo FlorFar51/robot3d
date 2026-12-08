@@ -50,6 +50,17 @@ node training/export_dataset.mjs $SESS --exclude <sessions suspectes> --drop-blo
 
 Pourquoi une part plutôt que ×100 / ×1000 : l'entraînement normalise par la somme des poids ; quelques milliers de lignes ×1000 deviendraient ~99 % de la perte et le modèle oublierait s0. Avec `--exercise-share 0.1`, le multiplicateur effectif (affiché) s'adapte au nombre de lignes enregistrées, et l'impact reste très fort. Ces lignes ne sont jamais dans la validation. Commence à 0,1 (puis 0,15 si l’effet est trop faible) : au-delà de 0,5 le jeu général se dégrade. Les lignes de RECUL des exercices sont retirées automatiquement (`noBack`) : on apprend à tourner vers le palet, pas à reculer vers lui.
 
+## 0d. RECETTE RECOMMANDÉE (cause trouvée sur le candidat 224255)
+
+Le candidat 224255 avait été entraîné **depuis zéro** (sans `--init`), avec 24 % de démonstrations, 46 % de corrections DAgger et 30 % d'exercices (sans retrait du recul) : bon score de validation, mais échec en jeu (80 % inactif, 0 victoire). Recette sûre :
+
+```bash
+node training/export_dataset.mjs $SESS --exclude rpl-dagger-2026-12-05-22-46-15.jsonl,rpl-dagger-2026-12-05-22-51-52.jsonl,rpl-dagger-2026-12-05-22-54-18.jsonl --drop-blocked --mix demo=0.6,dagger=0.25,exo=0.15 -o dataset_mix.json
+python3 training/train_1v1.py dataset_mix.json --init models/comparaison_avec/ctrl1v1_20261204-005620-s0.pt --lr 3e-4 --epochs 60 --seeds 3 --seed 90 --out models/experimental
+```
+
+`--init` (fine-tuning de s0, jamais depuis zéro) ; `--mix` fixe la part de la perte de chaque groupe (démos / DAgger / exercices, ces derniers sans recul) quelle que soit la quantité enregistrée.
+
 ## 1. Entraîner A (et T)
 
 ```bash
