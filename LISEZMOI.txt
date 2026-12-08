@@ -1,4 +1,0 @@
-Dépose ici tes robots (STEP, STL, OBJ, GLB, GLTF, PLY, IGES). Ils apparaissent dans la liste « Robot bleu / rouge » du menu.
-- Serveur local simple (python -m http.server) : détection automatique au rechargement.
-- GitHub Pages : lance « node tools/robots-index.mjs » (ou laisse GitHub Actions le faire au push).
-Pour renommer un robot ou inverser son avant : édite robots/index.json (champs "name", "flipFront", "flipUp", "mass").
