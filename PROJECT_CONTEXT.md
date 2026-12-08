@@ -346,3 +346,5 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 ## 08/12/2026 — Programme de récompense (base d'un futur entraînement par récompense)
 - `ai/reward.js` (`createReward`) : récompense par pas à partir de l'état seulement : possession croissante (×1 à ×3 selon sa durée), bonus de touche espacé, +5/m de palet poussé vers le but adverse (signé), approche quand loin, −1/s d'inactivité, pénalité d'oscillation, but +10 (+10 si après ≥ 2 s de possession), encaissé −5, contre son camp −10. `training/score_sessions.mjs` : récompense/min par session (humain ctl 0 / modèle ctl 2). Tests : `ai/reward.test.js`.
 - Calibrage sur les enregistrements : sessions humaines normales 40-140/min ; les 3 sessions écartées (22-46-15, 22-51-52, 22-54-18) ≈ −14 à 13/min ; lignes conduites par le modèle 45/min en moyenne (très variable sur peu de lignes).
+
+- Évaluation : `runEvaluation` calcule la récompense (`ai/reward.js`) pour chaque équipe pendant les phases play/goal/reset ; `summarize().reward` (par minute, candidat / adversaire), ligne « récompense (par min) » dans le détail et colonne « récomp » dans le classement. Test : `ai/rewardeval.test.js`.
