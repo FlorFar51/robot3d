@@ -35,3 +35,12 @@ test('dataset --awr-model : seules les lignes du modèle à avantage positif son
   assert.ok(m.every((i) => d.Y[i][0] < -0.5), 'ce sont les lignes où le robot pousse (f = -1), pas l’attente');
   assert.equal(d.X.length - m.length, 0, 'aucune ligne humaine (tout était conduit par le modèle)');
 });
+
+
+test('AWR : les options sont visibles dans les métadonnées et incompatibles avec smart-weights', () => {
+  const d = buildDataset([session() ], [], { awr: true });
+  assert.equal(d.awr.version, 1);
+  assert.equal(d.awr.rows, d.X.length);
+  assert.equal(d.awr.modelRows, 0);
+  assert.throws(() => buildDataset([session()], [], { awr: true, weighting: true }), /incompatibles/);
+});
