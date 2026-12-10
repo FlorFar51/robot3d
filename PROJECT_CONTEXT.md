@@ -351,3 +351,9 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 08/12/2026 — Composition des données (`--mix`)
 - Candidat 224255 : `parent` null (entraîné depuis zéro), parts de perte démos 24 % / DAgger 46 % / exercices 30 % (exercices avec recul : exporté avant `noBack`) -> 0 victoire sur 20, 80 % inactif, alors que hors jeu il ressemble à s0 (recul 21 % vs 20 %). `buildDataset({ mix })` / `export_dataset.mjs --mix demo=0.6,dagger=0.25,exo=0.15` fixe la part de la perte de chaque groupe. Test : `ai/mix.test.js`.
+
+## 09/12/2026 — AWR
+- `ai/awr.js` + `buildDataset({ awr })` / `export_dataset.mjs --awr [--awr-model]` : poids exp(avantage/(σ·temp 2)) à partir de `reward.js` (retour actualisé γ 0,98, baseline par 6 cases d'état), lignes du modèle à avantage positif ajoutées (`src` 'm', jamais en validation, jamais de commande neutre). Tests : `ai/awr.test.js`.
+
+## 09/12/2026 — Bruit DART
+- `ai/dart.js` (`createDartNoise`, bruit d'Ornstein-Uhlenbeck, tests `ai/dart.test.js`) ; `main.js` : avec `?dart=σ` (ou localStorage `rpl.dart`), pendant un enregistrement le robot piloté par l'humain reçoit la commande perturbée alors que `R.lastCmd` (enregistré) reste la commande voulue ; inactif au neutre, en évaluation et quand le modèle conduit ; σ dans l'en-tête de session (`dart`). Non testé dans un navigateur.
