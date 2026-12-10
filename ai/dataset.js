@@ -4,6 +4,7 @@ import { rowToFrame, egoFeatures, FEATURE_NAMES } from './features.js';
 import { parseJSONL } from './recorder.js';
 import { rowWeights, normalizeMean } from './weighting.js';
 import { baseCommand, REF_DEFAULTS } from './baseref.js';
+import { awrReturns, awrBaseline, awrAdvantage, awrWeight, AWR_DEFAULTS } from './awr.js';
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
@@ -35,7 +36,8 @@ export function dropBlockedRuns(items) {
   return items;
 }
 
-export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false, ref = false, exercise = false, mix = null } = {}) {
+export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true, skipDagger = false, weighting = false, dropBlocked = false, ref = false, exercise = false, mix = null, awr = false } = {}) {
+  if (awr && weighting) throw new Error('AWR et smart-weights incompatibles');
   const d = { schema: 1, kind: 'ctrl1v1', feature_names: FEATURE_NAMES, hz: null, arena: null, X: [], Y: [], w: [], sid: [], src: [], sessions: [], skipped: [] };   // src : 'h' = démonstration humaine, 'r' = état du modèle étiqueté par l'IA de base (option ref)
   const ex = exercise ? (typeof exercise === 'object' ? exercise : {}) : null, exPat = ex ? (ex.pattern instanceof RegExp ? ex.pattern : new RegExp(ex.pattern || 'exo', 'i')) : null;
   const rf = ref ? { ...REF_DEFAULTS, ...(ref === true ? {} : ref) } : null; if (rf) d.ref = { version: 1, ...rf };
@@ -47,27 +49,36 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
     if (a.width !== d.arena.width || a.length !== d.arena.length || (a.unit || 1) !== d.arena.unit) return d.skipped.push({ name, reason: 'arène différente' });
     const isEx = !!(exPat && exPat.test(name));   // session d'exercice piloté : démonstrations propres, poids fixé globalement (voir plus bas)
     // Pondération optionnelle (futur autorisé pour le POIDS seulement ; X est calculé comme avant, sans le futur).
-    const wopt = weighting && !isEx ? (weighting === true ? {} : weighting) : null, frames = wopt ? rows.map((r) => { const f = rowToFrame(r, 2); return { seg: f.seg, puck: f.puck, self: f.blocks[0] }; }) : null;
+    const wopt = weighting && !isEx ? (weighting === true ? {} : weighting) : null, frames = (wopt || awr) ? rows.map((r) => { const f = rowToFrame(r, 2); return { seg: f.seg, puck: f.puck, self: f.blocks[0] }; }) : null;
     const mw = wopt ? rowWeights(frames, { team: header.team, arena: d.arena, hz: header.hz, ...wopt }) : null;
+    const ao = awr ? { ...AWR_DEFAULTS, ...(awr === true ? {} : awr) } : null;
+    const ar = ao ? awrReturns(frames, { team: header.team, arena: d.arena, hz: header.hz, ...ao }) : null;
+    const abase = ar ? awrBaseline(ar.G.map((G, i) => ({ G, bin: ar.bin[i] }))) : null;
+    const adv = ar ? ar.G.map((G, i) => awrAdvantage({ G, bin: ar.bin[i] }, abase)) : null;
+    const aw = adv ? adv.map((A) => awrWeight(A, abase, ao)) : null;
     if (mw && !d.weighting) d.weighting = { version: 1, ...mw.params };
-    let prev = null, last = -2, run = -1; const items = [], refItems = [], wt = isEx ? 1 : header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
+    let prev = null, last = -2, run = -1; const items = [], modelItems = [], refItems = [], wt = isEx ? 1 : header.dagger ? daggerWeight : 1;   // les corrections DAgger pèsent plus (états réellement rencontrés par le modèle)
     rows.forEach((row, idx) => {
       const f = rowToFrame(row, 2), [me, op] = f.blocks;
       const p = prev && prev.seg === f.seg ? prev : { f: 0, t: 0 };
       prev = { seg: f.seg, f: me.f, t: me.t };
       if (rf && me.ctl === 2 && (rf.mode === 'all' || Math.hypot(me.vx, me.vz) < rf.slowSpeed * (d.arena.unit || 1)) && Math.hypot(f.puck.x - me.x, f.puck.z - me.z) > rf.minDist * 1.3 * (d.arena.unit || 1)) refItems.push({ x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: baseCommand({ self: me, puck: f.puck, arena: d.arena, team: header.team, level: rf.level }).map(r5) });
-      if (isEx && ex.noBack !== false && me.f > 0.15) { d.exDropped = (d.exDropped || 0) + 1; return; }   // exercices pilotés : jamais de recul (on apprend à TOURNER vers le palet, pas à reculer vers lui)
-      if (me.ctl !== 0) return;                       // uniquement les démonstrations humaines (ctl 2 = modèle, 3 = main en train de revenir à l'IA)
+      if (isEx && ex.noBack !== false && me.f > 0.15) { d.exDropped = (d.exDropped || 0) + 1; return; }
+      const x = egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5);
+      if (me.ctl === 2 && ao?.includeModel && Math.max(Math.abs(me.f), Math.abs(me.t)) >= ao.modelMinCmd && adv[idx] >= ao.modelMinAdv) modelItems.push({ x, y: [me.f, me.t], w: ao.modelWeight * aw[idx], idx });
+      if (me.ctl !== 0) return;
       if (last !== idx - 1) run++; last = idx;
-      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x: egoFeatures({ self: { ...me, f: p.f, t: p.t }, opp: op, puck: f.puck, arena: d.arena, team: header.team }).map(r5), y: [me.f, me.t], m: mw ? mw.w[idx] : 1, bl: Math.hypot(me.vx, me.vz) < BLOCK_SPEED * (d.arena.unit || 1) && Math.abs(me.f) > 0.5, idx });
+      items.push({ run, act: Math.max(Math.abs(me.f), Math.abs(me.t)) >= NEUTRAL, x, y: [me.f, me.t], m: mw ? mw.w[idx] : 1, a: aw ? aw[idx] : 1, bl: Math.hypot(me.vx, me.vz) < BLOCK_SPEED * (d.arena.unit || 1) && Math.abs(me.f) > 0.5, idx });
     });
     if (dropBlocked) dropBlockedRuns(items);
     const kept = header.dagger && trim ? trimNeutral(items, PAD) : items, nf = (l) => (l.length ? l.filter((i) => !i.act).length / l.length : 0);
-    const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;   // moyenne 1 par session : le poids ×daggerWeight de la session est conservé
-    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); d.src.push(isEx ? 'e' : 'h'); });
-    for (const i of refItems) { d.X.push(i.x); d.Y.push(i.y); d.w.push(rf.weight); d.sid.push(d.sessions.length); d.src.push('r'); }   // états sans démonstration : l'IA de base sert de référence, à poids faible
+    const mult = mw ? normalizeMean(kept.map((i) => i.m)) : null;
+    const amult = ao && kept.length ? normalizeMean(kept.map((i) => i.a)) : null;
+    kept.forEach((i, k) => { d.X.push(i.x); d.Y.push(i.y); d.w.push(+(wt * (mult ? mult[k] : 1) * (amult ? amult[k] : 1)).toFixed(4)); d.sid.push(d.sessions.length); d.src.push(isEx ? 'e' : 'h'); });
+    for (const i of modelItems) { d.X.push(i.x); d.Y.push(i.y); d.w.push(+i.w.toFixed(4)); d.sid.push(d.sessions.length); d.src.push('m'); }
+    for (const i of refItems) { d.X.push(i.x); d.Y.push(i.y); d.w.push(rf.weight); d.sid.push(d.sessions.length); d.src.push('r'); }
     const ws = mult ? { min: +Math.min(...mult).toFixed(2), max: +Math.max(...mult).toFixed(2), boosted: mult.filter((v) => v > 1.25).length, reduced: mult.filter((v) => v < 0.8).length, ...mw.info } : undefined;
-    d.sessions.push({ weights: ws, refRows: refItems.length, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
+    d.sessions.push({ weights: ws, awr: ao ? { meanWeight: +(kept.reduce((a, i) => a + i.a, 0) / Math.max(1, kept.length)).toFixed(3), boosted: kept.filter((i) => i.a > 1.25).length, reduced: kept.filter((i) => i.a < 0.8).length } : undefined, modelRows: modelItems.length, refRows: refItems.length, name, rows: kept.length, team: header.team, dagger: !!header.dagger, neutralBefore: +nf(items).toFixed(3), neutralAfter: +nf(kept).toFixed(3), trimmed: items.length - kept.length });
   });
   // Exercices pilotés : on fixe leur PART de la perte (share, recommandé) ou un multiplicateur brut (mult). Un multiplicateur ×100/×1000 donnerait à quelques milliers de lignes
   // presque toute la perte (le modèle oublierait le reste) ; `share` obtient le même effet « très fort » de façon contrôlée. Poids effectif enregistré dans d.exercise.
@@ -89,5 +100,6 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
     d.w = d.w.map((v, i) => { const g = grp(i); return g && f[g] ? +(v * f[g]).toFixed(4) : v; });
     d.mix = { version: 1, requested: mix, factors: Object.fromEntries(present.map((g) => [g, +f[g].toFixed(3)])), rows: Object.fromEntries(['demo', 'dagger', 'exo'].map((g) => [g, d.w.filter((_, i) => grp(i) === g).length])) };
   }
+  if (awr) d.awr = { version: 1, ...(awr === true ? AWR_DEFAULTS : awr), rows: d.src.filter((v) => v === 'h' || v === 'e').length, modelRows: d.src.filter((v) => v === 'm').length };
   return d;
 }
