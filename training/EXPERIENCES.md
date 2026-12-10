@@ -72,12 +72,6 @@ python3 training/train_1v1.py dataset_awr.json --init models/comparaison_avec/ct
 Principe (AWR) : retour actualisé de `ai/reward.js` -> avantage par rapport aux états comparables (6 cases) -> poids exp(A / (écart-type × 2)). Les lignes qui mènent à une bonne suite pèsent plus, celles qui mènent à du temps perdu moins ; moyenne de session conservée (le ×2 DAgger reste). `--awr-model` ajoute les lignes où le MODÈLE conduisait et obtenait un avantage positif avec une commande non neutre (jamais l'attente) : de la donnée en plus, étiquetée par sa propre commande. Limite : une commande peut être créditée pour une bonne suite qui ne lui doit rien ; évalue toujours en match. Sur tes sessions : taille d'échantillon efficace 0,62, 541 des 6 040 lignes du modèle retenues.
 Remplace `--smart-weights` (heuristique) ; ne pas combiner.
 
-## 0f. Bruit DART à l'enregistrement (expérimental)
-
-Ouvre le jeu avec `?dart=0.2` à la fin de l'URL (ou `localStorage.setItem('rpl.dart','0.2')`), puis enregistre normalement en pilotant toi-même (ou en reprenant la main en DAgger). Pendant un enregistrement, le robot reçoit ta commande **plus un petit bruit lent** (écart-type 0,2 sur l'échelle -1..1, constante de temps 0,4 s) ; le fichier garde **ta commande voulue**. Tu t'écartes un peu de la trajectoire idéale et tu montres comment te rattraper : des démonstrations de récupération sans les reprises de main bruitées du DAgger. `0` ou rien = désactivé. Le niveau est écrit dans l'en-tête de session (`dart`).
-
-Conseils : commence à 0,15-0,2 (au-delà de 0,3 le robot devient difficile à piloter) ; stick au neutre = aucun bruit ; pas d'effet en dehors d'un enregistrement ni en évaluation. Mélange ces sessions aux autres avec `--mix` (groupe « demo »). Limite : la commande précédente (`prev_f`, `prev_t`) enregistrée est la commande voulue et non celle réellement appliquée, un léger décalage avec ce que le modèle voit en jeu.
-
 ## 1. Entraîner A (et T)
 
 ```bash
