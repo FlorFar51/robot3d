@@ -1,0 +1,850 @@
+{
+ "schema": 1,
+ "kind": "ctrl1v1",
+ "name": "ctrl1v1_20261210-191254-s110",
+ "created": "2026-12-10T19:12:54",
+ "feature_names": [
+  "puck_a",
+  "puck_l",
+  "puck_d",
+  "puck_sin",
+  "puck_cos",
+  "puck_va",
+  "puck_vl",
+  "self_va",
+  "self_vl",
+  "self_w",
+  "opp_a",
+  "opp_l",
+  "opp_va",
+  "opp_vl",
+  "goalAtk_a",
+  "goalAtk_l",
+  "goalOwn_a",
+  "goalOwn_l",
+  "wall_xp",
+  "wall_xm",
+  "wall_zp",
+  "wall_zm",
+  "prev_f",
+  "prev_t"
+ ],
+ "feature_dim": 24,
+ "outputs": [
+  "f",
+  "t"
+ ],
+ "hz": 30,
+ "arena": {
+  "width": 1.65,
+  "length": 3.3,
+  "unit": 0.1
+ },
+ "label": "AWR + mod\u00e8le s110",
+ "parent": "ctrl1v1_20261204-005620-s0",
+ "hyper": {
+  "hidden": 64,
+  "layers": 3,
+  "epochs": 60,
+  "lr": 0.0003,
+  "batch": 512,
+  "loss": "mse",
+  "seed": 110,
+  "no_mirror": false
+ },
+ "dataset": {
+  "sha256": "2cf13f3ae22210f35db03ed1fdd0e11f050a80a94141a7a3cfb3b292a0dafb1a",
+  "n_train": 191792,
+  "n_val": 8616,
+  "sessions": [
+   {
+    "awr": {
+     "meanWeight": 1.117,
+     "boosted": 315,
+     "reduced": 381
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-17-42-20.jsonl",
+    "rows": 1982,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.152,
+     "boosted": 366,
+     "reduced": 466
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-17-44-24.jsonl",
+    "rows": 1630,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.026,
+    "neutralAfter": 0.026,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.137,
+     "boosted": 535,
+     "reduced": 621
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-18-00-27.jsonl",
+    "rows": 2175,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.003,
+    "neutralAfter": 0.003,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.165,
+     "boosted": 379,
+     "reduced": 593
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-18-02-25.jsonl",
+    "rows": 1834,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.028,
+    "neutralAfter": 0.028,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.171,
+     "boosted": 122,
+     "reduced": 208
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-18-03-49.jsonl",
+    "rows": 662,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.029,
+    "neutralAfter": 0.029,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.143,
+     "boosted": 647,
+     "reduced": 880
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-18-17-12.jsonl",
+    "rows": 2573,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.148,
+     "boosted": 674,
+     "reduced": 847
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-18-40-18.jsonl",
+    "rows": 2876,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.032,
+    "neutralAfter": 0.032,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.157,
+     "boosted": 445,
+     "reduced": 410
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-21-09-56.jsonl",
+    "rows": 1557,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.063,
+    "neutralAfter": 0.063,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.146,
+     "boosted": 1650,
+     "reduced": 2371
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-21-11-05.jsonl",
+    "rows": 8898,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.072,
+    "neutralAfter": 0.072,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.125,
+     "boosted": 1050,
+     "reduced": 1431
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-21-23-02.jsonl",
+    "rows": 4967,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.091,
+    "neutralAfter": 0.091,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.167,
+     "boosted": 379,
+     "reduced": 648
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-21-26-32.jsonl",
+    "rows": 1872,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.019,
+    "neutralAfter": 0.019,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.154,
+     "boosted": 691,
+     "reduced": 726
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-21-48-17.jsonl",
+    "rows": 2264,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.063,
+    "neutralAfter": 0.063,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.137,
+     "boosted": 1127,
+     "reduced": 1320
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-01-21-49-54.jsonl",
+    "rows": 5068,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.064,
+    "neutralAfter": 0.064,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.152,
+     "boosted": 328,
+     "reduced": 420
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-02-20-50-42.jsonl",
+    "rows": 1209,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.138,
+     "boosted": 399,
+     "reduced": 729
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-02-20-51-40.jsonl",
+    "rows": 1913,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.084,
+    "neutralAfter": 0.084,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.139,
+     "boosted": 715,
+     "reduced": 829
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-03-16-56-20.jsonl",
+    "rows": 2835,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0.014,
+    "neutralAfter": 0.014,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.167,
+     "boosted": 179,
+     "reduced": 277
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-1v1-2026-12-03-16-58-14.jsonl",
+    "rows": 1177,
+    "team": 0,
+    "dagger": false,
+    "neutralBefore": 0,
+    "neutralAfter": 0,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.152,
+     "boosted": 456,
+     "reduced": 662
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-03-18-20-50.jsonl",
+    "rows": 2051,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.016,
+    "neutralAfter": 0.016,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.107,
+     "boosted": 882,
+     "reduced": 1204
+    },
+    "modelRows": 413,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-04-20-59-08.jsonl",
+    "rows": 4568,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.03,
+    "neutralAfter": 0.03,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.257,
+     "boosted": 1027,
+     "reduced": 1271
+    },
+    "modelRows": 279,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-04-21-02-47.jsonl",
+    "rows": 4049,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.03,
+    "neutralAfter": 0.03,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.134,
+     "boosted": 909,
+     "reduced": 1284
+    },
+    "modelRows": 84,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-04-21-07-01.jsonl",
+    "rows": 4274,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.027,
+    "neutralAfter": 0.027,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.164,
+     "boosted": 290,
+     "reduced": 562
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-04-21-10-19.jsonl",
+    "rows": 1873,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.011,
+    "neutralAfter": 0.011,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.167,
+     "boosted": 96,
+     "reduced": 196
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-00-10-47.jsonl",
+    "rows": 722,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.004,
+    "neutralAfter": 0.004,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.247,
+     "boosted": 858,
+     "reduced": 937
+    },
+    "modelRows": 126,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-00-11-18.jsonl",
+    "rows": 3705,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.024,
+    "neutralAfter": 0.024,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.139,
+     "boosted": 409,
+     "reduced": 866
+    },
+    "modelRows": 27,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-00-15-01loin.jsonl",
+    "rows": 2695,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.014,
+    "neutralAfter": 0.014,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.194,
+     "boosted": 199,
+     "reduced": 344
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-00-17-42dos.jsonl",
+    "rows": 1079,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.017,
+    "neutralAfter": 0.017,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.146,
+     "boosted": 491,
+     "reduced": 847
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-00-19-22.jsonl",
+    "rows": 2755,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.011,
+    "neutralAfter": 0.011,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.198,
+     "boosted": 263,
+     "reduced": 505
+    },
+    "modelRows": 27,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-10-45.jsonl",
+    "rows": 1369,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.011,
+    "neutralAfter": 0.011,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.273,
+     "boosted": 520,
+     "reduced": 587
+    },
+    "modelRows": 77,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-12-58coll\u00e9mur.jsonl",
+    "rows": 1644,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.044,
+    "neutralAfter": 0.044,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.194,
+     "boosted": 342,
+     "reduced": 458
+    },
+    "modelRows": 59,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-14-50coinc\u00e9.jsonl",
+    "rows": 1205,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.047,
+    "neutralAfter": 0.047,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.159,
+     "boosted": 305,
+     "reduced": 442
+    },
+    "modelRows": 30,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-16-16dos palet.jsonl",
+    "rows": 1392,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.047,
+    "neutralAfter": 0.047,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.166,
+     "boosted": 150,
+     "reduced": 126
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-17-33loinpalet.jsonl",
+    "rows": 411,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.022,
+    "neutralAfter": 0.022,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.167,
+     "boosted": 434,
+     "reduced": 473
+    },
+    "modelRows": 1,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-18-31paletmur.jsonl",
+    "rows": 1297,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.012,
+    "neutralAfter": 0.012,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.16,
+     "boosted": 432,
+     "reduced": 554
+    },
+    "modelRows": 2,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-05-21-19-38.jsonl",
+    "rows": 1845,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.013,
+    "neutralAfter": 0.013,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.112,
+     "boosted": 156,
+     "reduced": 257
+    },
+    "modelRows": 791,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-14-56.jsonl",
+    "rows": 816,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.096,
+    "neutralAfter": 0.096,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.958,
+     "boosted": 88,
+     "reduced": 131
+    },
+    "modelRows": 437,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-17-27.jsonl",
+    "rows": 296,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.111,
+    "neutralAfter": 0.111,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 0,
+     "boosted": 0,
+     "reduced": 0
+    },
+    "modelRows": 31,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-19-36.jsonl",
+    "rows": 0,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0,
+    "neutralAfter": 0,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.303,
+     "boosted": 218,
+     "reduced": 267
+    },
+    "modelRows": 215,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-20-39.jsonl",
+    "rows": 890,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.065,
+    "neutralAfter": 0.065,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.116,
+     "boosted": 16,
+     "reduced": 15
+    },
+    "modelRows": 5,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-22-00.jsonl",
+    "rows": 38,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.184,
+    "neutralAfter": 0.184,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.315,
+     "boosted": 612,
+     "reduced": 610
+    },
+    "modelRows": 320,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-23-00.jsonl",
+    "rows": 1591,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.097,
+    "neutralAfter": 0.097,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.616,
+     "boosted": 130,
+     "reduced": 71
+    },
+    "modelRows": 523,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-25-06.jsonl",
+    "rows": 430,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.186,
+    "neutralAfter": 0.186,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.653,
+     "boosted": 430,
+     "reduced": 258
+    },
+    "modelRows": 659,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-36-46.jsonl",
+    "rows": 1027,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.16,
+    "neutralAfter": 0.16,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.61,
+     "boosted": 97,
+     "reduced": 127
+    },
+    "modelRows": 572,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-39-25.jsonl",
+    "rows": 381,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.236,
+    "neutralAfter": 0.236,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.369,
+     "boosted": 418,
+     "reduced": 508
+    },
+    "modelRows": 745,
+    "refRows": 0,
+    "name": "rpl-dagger-2026-12-06-03-41-12.jsonl",
+    "rows": 1750,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.142,
+    "neutralAfter": 0.142,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.172,
+     "boosted": 791,
+     "reduced": 1093
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-exo-90-2026-12-07-21-19-57.jsonl",
+    "rows": 2993,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.04,
+    "neutralAfter": 0.04,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.161,
+     "boosted": 324,
+     "reduced": 723
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-exo-demitour-2026-12-07-21-22-34.jsonl",
+    "rows": 2054,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.003,
+    "neutralAfter": 0.003,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.147,
+     "boosted": 401,
+     "reduced": 487
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-exo-rep\u00e9rer-2026-12-07-21-24-09.jsonl",
+    "rows": 1706,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.032,
+    "neutralAfter": 0.032,
+    "trimmed": 0
+   },
+   {
+    "awr": {
+     "meanWeight": 1.149,
+     "boosted": 678,
+     "reduced": 580
+    },
+    "modelRows": 0,
+    "refRows": 0,
+    "name": "rpl-exo-toutdroit-2026-12-07-21-17-12.jsonl",
+    "rows": 2691,
+    "team": 0,
+    "dagger": true,
+    "neutralBefore": 0.053,
+    "neutralAfter": 0.053,
+    "trimmed": 0
+   }
+  ],
+  "dagger_rows": 114418,
+  "weighting": null,
+  "ref": null,
+  "exercise": null,
+  "awr": {
+   "version": 1,
+   "includeModel": true,
+   "rows": 99089,
+   "modelRows": 5423
+  },
+  "ref_rows": 0
+ },
+ "metrics": {
+  "val_mse_f": 0.0325898602604866,
+  "val_mse_t": 0.00859889481216669,
+  "baseline_mse_f": 0.6448854804039001,
+  "baseline_mse_t": 0.21969591081142426,
+  "r2_f": 0.9494280815124512,
+  "r2_t": 0.9595011472702026,
+  "sign_agree_f": 0.9245589600742804
+ }
+}
