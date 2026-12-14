@@ -1,16 +1,16 @@
 // Inférence du contrôleur appris (ONNX Runtime Web injecté) + cadence/état par robot. Pas de dépendance DOM : testable sous Node.
 import { egoFeatures, FEATURE_NAMES } from './features.js';
 
+let ortQueue = Promise.resolve();   // voir loadPolicy
 export async function loadPolicy(bytes, meta, ort) {
   if (meta.kind !== 'ctrl1v1') throw new Error('Modèle incompatible (kind)');
   if (meta.feature_names.join() !== FEATURE_NAMES.join()) throw new Error('Features du modèle ≠ features du jeu : réexporter le dataset et réentraîner');
   const sess = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
   // Les appels sont SÉRIALISÉS par session : deux robots qui jouent le même modèle (ex. s0 contre s0 + secours) ne lancent plus deux sess.run en même temps sur la même session ONNX
   // (ORT Web WASM ne garantit pas les appels concurrents ; l'échec était avalé en silence et le robot restait immobile).
-  let chain = Promise.resolve();
   return { meta, run(feat) {
-    const job = chain.then(() => sess.run({ features: new ort.Tensor('float32', Float32Array.from(feat), [1, feat.length]) })).then((o) => Array.from(o.cmd.data));
-    chain = job.catch(() => {}); return job;
+    const job = ortQueue.then(() => sess.run({ features: new ort.Tensor('float32', Float32Array.from(feat), [1, feat.length]) })).then((o) => Array.from(o.cmd.data));
+    ortQueue = job.catch(() => {}); return job;   // file UNIQUE pour toutes les sessions : un seul sess.run à la fois dans le moteur WASM (candidat et adversaire partagent le même moteur)
   } };
 }
 
