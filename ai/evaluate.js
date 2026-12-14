@@ -73,6 +73,7 @@ const pc = (v) => (v == null ? '—' : `${Math.round(v * 100)} %`);
 // Une victoire n'est pas une preuve de maîtrise : on signale les victoires obtenues avec un jeu dégradé, et les échantillons trop petits.
 export function warnings(s) {
   const w = [], f = s.focus;
+  if (s.n && f.idleFrac >= 0.98 && s.other && s.other.idleFrac >= 0.98) w.push('ÉVALUATION INVALIDE : aucun robot n’a bougé (inactivité ≥ 98 % des deux côtés). Ce n’est pas un résultat de modèle (inférence en échec ou match qui ne démarre pas) : recharge la page et relance ; le panneau affiche « Erreurs d’inférence » s’il y en a.');
   if (s.n < 20) w.push(`N = ${s.n} < 20 : intervalle de confiance large, résultat peu fiable.`);
   if (s.score >= 0.6) {
     const bad = [];
