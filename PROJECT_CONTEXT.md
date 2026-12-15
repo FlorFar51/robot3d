@@ -357,3 +357,6 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 09/12/2026 — Bruit DART
 - `ai/dart.js` (`createDartNoise`, bruit d'Ornstein-Uhlenbeck, tests `ai/dart.test.js`) ; `main.js` : avec `?dart=σ` (ou localStorage `rpl.dart`), pendant un enregistrement le robot piloté par l'humain reçoit la commande perturbée alors que `R.lastCmd` (enregistré) reste la commande voulue ; inactif au neutre, en évaluation et quand le modèle conduit ; σ dans l'en-tête de session (`dart`). Non testé dans un navigateur.
+
+## 15/12/2026 — Couleurs d'équipe et couleur d'origine
+- `colors.js` (+ `colors.test.js`) : palette de 12 couleurs, couleur personnalisée (sélecteur natif), nuances dérivées (plaque sombre, teinte claire, texte lisible), stockage `localStorage rpl.colors`. `main.js` : couleur d'équipe appliquée à la création des robots ; bouton « Couleur d'origine » par robot (modèle importé : couleurs du fichier STEP/GLB sans mélange d'équipe, roues déjà d'origine ; robot par défaut : bleu/rouge d'origine) ; `recolorRobots()` recolore en direct ; panneau `#qColors` dans le menu Hockey. `style.css` : tableau de score (plaques, bandeaux) et pastilles d'équipe suivent `--team0/1-dark|light|ink` ; `--ui-blue/--ui-red` mis à jour. Non testé dans un navigateur.
