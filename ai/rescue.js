@@ -5,8 +5,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // Variantes « + secours » d'un modèle : même fichier de modèle, la règle est ajoutée à l'exécution (aucun fichier de modèle n'est modifié).
 export const RESCUE_SUFFIX = '+secours';
-export const hasRescue = (id) => typeof id === 'string' && id.endsWith(RESCUE_SUFFIX);
-export const baseId = (id) => (hasRescue(id) ? id.slice(0, -RESCUE_SUFFIX.length) : id);
+export const HOLD_SUFFIX = '+maintien';   // variante « maintien » (ai/hold.js) ; les deux suffixes se combinent
+export const hasRescue = (id) => typeof id === 'string' && id.includes(RESCUE_SUFFIX);
+export const hasHold = (id) => typeof id === 'string' && id.includes(HOLD_SUFFIX);
+export const baseId = (id) => (typeof id === 'string' ? id.split(RESCUE_SUFFIX).join('').split(HOLD_SUFFIX).join('') : id);
+export const withHold = (id) => (id && !hasHold(id) ? id + HOLD_SUFFIX : id);
 export const withRescue = (id) => (id && !hasRescue(id) ? id + RESCUE_SUFFIX : id);
 
 export const RESCUE_DEFAULTS = {

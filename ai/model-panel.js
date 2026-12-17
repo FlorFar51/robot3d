@@ -2,7 +2,8 @@
 // exercices de placement et gestion des modèles (nom, ★ référence, import ONNX + .json). Les modèles restent dans IndexedDB et ne sont jamais écrasés.
 import { loadPolicy, createController } from './policy.js';
 import { idbBackend } from './store.js';
-import { createRescue, wrapWithRescue, hasRescue, baseId, RESCUE_SUFFIX } from './rescue.js';
+import { createRescue, wrapWithRescue, hasRescue, hasHold, baseId, RESCUE_SUFFIX, HOLD_SUFFIX } from './rescue.js';
+import { createHold, wrapWithHold } from './hold.js';
 import { createTakeover, createButtonEdge } from './dagger.js';
 import { SCENARIOS } from './scenarios.js';
 
@@ -17,8 +18,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onChange = () => {}, onPlace = () => {}, isPlaying = () => true }) {
   const db = idbBackend('robotPushLab-models'), policies = new Map(), take = createTakeover(), optBtn = createButtonEdge(9);
   let models = [], seatId = ls.get(K.seat) || '', oppId = ls.get(K.opp) ?? ls.get(K.old) ?? '', seat = null, opp = null, ev = null, badge = '', subs = [];
-  const nm = (m) => `${m.ref ? '★ ' : ''}${m.alias || m.id}`, byId = (id) => models.find((m) => m.id === baseId(id)), label = (id) => (id ? (byId(id) ? nm(byId(id)) + (hasRescue(id) ? ' + secours' : '') : id) : 'IA de base');   // « <modèle>+secours » = même modèle + règle de secours (ai/rescue.js), expérimental
-  const variantIds = () => models.flatMap((m) => [m.id, m.id + RESCUE_SUFFIX]);
+  const nm = (m) => `${m.ref ? '★ ' : ''}${m.alias || m.id}`, byId = (id) => models.find((m) => m.id === baseId(id)), label = (id) => (id ? (byId(id) ? nm(byId(id)) + (hasRescue(id) ? ' + secours' : '') + (hasHold(id) ? ' + maintien' : '') : id) : 'IA de base');   // « <modèle>+secours » = même modèle + règle de secours (ai/rescue.js), expérimental
+  const variantIds = () => models.flatMap((m) => [m.id, m.id + RESCUE_SUFFIX, m.id + HOLD_SUFFIX]);
 
   parent.innerHTML = `<div class="hint">IA de base = l’IA d’origine du jeu. IA entraînée = un modèle appris sur tes parties (gestion en ④).</div>
     <div class="row"><label>🔵 Mon robot</label><select data-seat></select></div><div class="hint" data-seathint></div>
@@ -40,7 +41,7 @@ export function mount({ arena, parent, listParent, ui, getLevel = () => 5, onCha
     const rec = await db.get(id); if (!rec) throw new Error('modèle introuvable : ' + id);
     const meta = JSON.parse(rec.data.json), p = await loadPolicy(rec.data.onnx, meta, await getOrt()); policies.set(id, p); return p;
   }
-  const makeCtl = async (id) => { if (!id) return null; const pol = await getPolicy(id), c = createController(pol, { hz: pol.meta.hz || 30 }); return hasRescue(id) ? wrapWithRescue(c, createRescue(), { playing: isPlaying }) : c; };
+  const makeCtl = async (id) => { if (!id) return null; const pol = await getPolicy(id), c = createController(pol, { hz: pol.meta.hz || 30 }); const h = hasHold(id) ? wrapWithHold(c, createHold(), { playing: isPlaying }) : c; return hasRescue(id) ? wrapWithRescue(h, createRescue(), { playing: isPlaying }) : h; };
 
   async function refreshLists() {
     models = (await db.list()).sort((a, b) => (a.created < b.created ? 1 : -1));
