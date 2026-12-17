@@ -78,6 +78,16 @@ Ouvre le jeu avec `?dart=0.2` à la fin de l'URL (ou `localStorage.setItem('rpl.
 
 Conseils : commence à 0,15-0,2 (au-delà de 0,3 le robot devient difficile à piloter) ; stick au neutre = aucun bruit ; pas d'effet en dehors d'un enregistrement ni en évaluation. Mélange ces sessions aux autres avec `--mix` (groupe « demo »). Limite : la commande précédente (`prev_f`, `prev_t`) enregistrée est la commande voulue et non celle réellement appliquée, un léger décalage avec ce que le modèle voit en jeu.
 
+## 0g. Soup (moyenne de poids) et « + maintien » (sans réentraînement)
+
+**Soup** : moyenne des poids de modèles issus du même parent (ici s0). Aucun PyTorch nécessaire :
+```bash
+python3 training/soup.py models/experimental/ctrl1v1_20261215-soup-xx  a.onnx b.onnx c.onnx --label "soup xx"      # chaque .onnx a son .json à côté ; refuse d'écraser
+```
+Choisis des membres entraînés sur des **données différentes** (ex. s110, s90, s51) : les s30-s34 ont les mêmes données, leur moyenne ressemble à s30 (écart 0,008). Importe ensuite le `.onnx` + `.json` dans « Mes modèles ».
+
+**Maintien** (`ai/hold.js`) : si le réseau sort une commande quasi nulle (|f|, |t| < 0,15) juste après une vraie commande (≥ 0,3) il y a moins de 0,3 s, palet loin, on répète la dernière commande utile. Jamais au contact ni hors jeu. Variante d'un modèle = id `<modèle>+maintien` (combinable : `+secours+maintien`) dans « Mon robot », « Adversaire » et « Évaluer » ; case de classement « variantes + secours et + maintien » (triple le temps). Limite : un maintien de 0,3 s ne corrige que les hésitations brèves, pas les arrêts de plusieurs secondes.
+
 ## 1. Entraîner A (et T)
 
 ```bash
