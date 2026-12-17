@@ -360,3 +360,6 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 15/12/2026 — Couleurs d'équipe et couleur d'origine
 - `colors.js` (+ `colors.test.js`) : palette de 12 couleurs, couleur personnalisée (sélecteur natif), nuances dérivées (plaque sombre, teinte claire, texte lisible), stockage `localStorage rpl.colors`. `main.js` : couleur d'équipe appliquée à la création des robots ; bouton « Couleur d'origine » par robot (modèle importé : couleurs du fichier STEP/GLB sans mélange d'équipe, roues déjà d'origine ; robot par défaut : bleu/rouge d'origine) ; `recolorRobots()` recolore en direct ; panneau `#qColors` dans le menu Hockey. `style.css` : tableau de score (plaques, bandeaux) et pastilles d'équipe suivent `--team0/1-dark|light|ink` ; `--ui-blue/--ui-red` mis à jour. Non testé dans un navigateur.
+
+## 15/12/2026 — Soup et maintien
+- `training/soup.py` : moyenne des poids ONNX (sans PyTorch), contrôle de cohérence ; soup s30-s34 produit (≈ s30). `ai/hold.js` (+ `hold.test.js`) : variante `+maintien` (répète la dernière commande utile ≤ 0,3 s quand le réseau hésite, palet loin) ; helpers d'id dans `rescue.js` (`HOLD_SUFFIX`, `hasHold`, `withHold`, `baseId` retire les deux suffixes) ; `model-panel.js` / `eval-panel.js` : 3 versions par modèle dans les listes et le classement.
