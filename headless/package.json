@@ -1,0 +1,14 @@
+{
+  "name": "rpl-headless",
+  "private": true,
+  "type": "module",
+  "description": "Banc d'évaluation Robot Push Lab hors navigateur (Node), parallèle sur tous les cœurs",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.19.3",
+    "fake-indexeddb": "6.2.9",
+    "jsdom": "26.1.0",
+    "onnxruntime-web": "1.20.1",
+    "three": "0.181.1",
+    "occt-import-js": "0.0.23"
+  }
+}
