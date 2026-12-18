@@ -11,12 +11,13 @@ export function wilson(p, n, z = 1.96) {
 // env : { dt, check()->string|null, begin(), end(), reset(modelTeam, level), step(), settle()->Promise, state() }
 // Candidat (A = « focus ») contre adversaire (B), côtés alternés à chaque match. Le choix de A/B (IA de base ou modèle) est fait avant, dans l'env.
 // Mêmes graines pour tous les candidats : le bruit de l'IA de base est identique d'un candidat à l'autre (match i = graine seed+i).
-export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, unit = 1, maxSimSeconds = 1500, yieldUI = async () => {}, onProgress = () => {}, cancelled = () => false, shouldStop = () => false, now = () => performance.now() }) {
+export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, unit = 1, maxSimSeconds = 1500, indices = null, yieldUI = async () => {}, onProgress = () => {}, cancelled = () => false, shouldStop = () => false, now = () => performance.now() }) {
   const err = env.check(); if (err) throw new Error(err);
   const matches = []; let params = null, early = null; env.begin();
   try {
-    for (let i = 0; i < n && !cancelled(); i++) {
-      const focus = i % 2;
+    const order = indices || Array.from({ length: n }, (_, k) => k);   // indices : sous-ensemble de matchs (banc headless parallèle) ; chaque match dépend seulement de son indice (graine + i, côté i % 2)
+    for (let q = 0; q < order.length && !cancelled(); q++) {
+      const i = order[q], focus = i % 2;
       env.seed?.(seed + i); env.reset(focus, level);
       const tr = createTracker({ dt: env.dt, unit, arenaL }); params = tr.params; let sim = 0, k = 0, last = now(), s, rsec = 0; const RW = [0, 1].map((team) => createReward({ team, arena: { length: arenaL, unit }, hz: 1 / env.dt }));
       for (;;) {
@@ -27,7 +28,7 @@ export async function runEvaluation({ env, n, level = 5, seed = 1234, arenaL, un
       }
       if (cancelled()) break;
       matches.push({ i, focus, score: [...s.score], sim: Math.round(sim), timeout: s.phase !== 'ended', metrics: tr.result(), reward: RW.map((R) => R.totals().sum), rewardSec: rsec });
-      onProgress(matches.length, n);
+      onProgress(matches.length, order.length);
       early = shouldStop(matches) || null; if (early) break;   // arrêt anticipé (voir earlyStopRule)
     }
   } finally { env.end(); }
