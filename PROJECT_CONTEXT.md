@@ -363,3 +363,7 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 15/12/2026 — Soup et maintien
 - `training/soup.py` : moyenne des poids ONNX (sans PyTorch), contrôle de cohérence ; soup s30-s34 produit (≈ s30). `ai/hold.js` (+ `hold.test.js`) : variante `+maintien` (répète la dernière commande utile ≤ 0,3 s quand le réseau hésite, palet loin) ; helpers d'id dans `rescue.js` (`HOLD_SUFFIX`, `hasHold`, `withHold`, `baseId` retire les deux suffixes) ; `model-panel.js` / `eval-panel.js` : 3 versions par modèle dans les listes et le classement.
+
+## 18/12/2026 — Banc d'évaluation headless (hors navigateur, parallèle)
+- `headless/` : `boot.mjs` démarre le vrai `main.js` sous Node (jsdom pour le DOM, three.js avec rendu factice, Rapier et onnxruntime-web npm, `fetch` relatif lu sur disque, lecteur STEP `occt-import-js` npm) via les hooks `loader.mjs` ; `worker.mjs` joue une part des matchs (`runEvaluation({ indices })`), `run.mjs` répartit sur tous les cœurs et affiche le tableau habituel. `main.js` expose `globalThis.__rpl` si `__RPL_HEADLESS` ; `model-panel.js` : `setEvalControllers`. Essai sous Node : 85 s de jeu en 28 s sur un cœur, 0 erreur d'inférence. À valider contre le navigateur (voir `headless/README.md`).
+- Correction : `ai/eval-panel.js` du zip « engine » contenait une faute de syntaxe (`let` dans une liste `const`) ; corrigée. Vérifier les fichiers en mode module (copie en `.mjs`).
