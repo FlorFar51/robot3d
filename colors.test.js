@@ -22,3 +22,16 @@ test('couleurs : couleur d’origine par robot, stockage et application à l’i
   assert.equal(css['--team1'], '#30d158'); assert.equal(css['--ui-red'], '#30d158'); assert.ok(css['--team0-dark'] && css['--team1-light'] && css['--team1-ink']);
   assert.equal(C.teamInt(C.makeConfig(), 0), 0x1aa4dc); assert.equal(C.defaultInt(1), 0xe8553d);
 });
+
+test('couleurs : le nom et le libellé de l’équipe suivent la couleur choisie', () => {
+  const cfg = C.makeConfig();
+  assert.equal(C.teamColorName(cfg, 0), 'bleue');
+  assert.equal(C.teamColorName(cfg, 1), 'rouge');
+  assert.equal(C.teamLabel(cfg, 0), 'Équipe bleue');
+  cfg.team0 = '#30d158';
+  cfg.team1 = '#bf5af2';
+  assert.equal(C.teamColorName(cfg, 0), 'verte');
+  assert.equal(C.teamColorName(cfg, 1), 'violette');
+  assert.equal(C.teamLabel(cfg, 0), 'Équipe verte');
+  assert.equal(C.teamLabel(cfg, 1), 'Équipe violette');
+});
