@@ -15,6 +15,8 @@ test('dictionnaire : mêmes {variables} dans la clé et dans la traduction', () 
   for (const [k, v] of entries) assert.equal(ph(k), ph(v), k);
 });
 test('tr : texte exact, espaces conservés, modèle à variable, texte inconnu et nombres inchangés', () => {
+  assert.equal(tr('Combat de hockey'), 'Combate de hockey');
+  assert.equal(tr('Équipe verte'), 'Equipe verde');
   assert.equal(tr('Avancer'), 'Avançar');
   assert.equal(tr('  Avancer \n'), '  Avançar \n');
   assert.equal(tr('Joueur 2'), 'Jogador 2');
