@@ -96,6 +96,7 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:0}
 .option label{display:flex;justify-content:space-between;gap:14px;font-size:15px}
 .option output{flex:none;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .option input{margin-top:8px}
+.puckColorOption{display:flex;align-items:center;justify-content:space-between;gap:14px;border-radius:var(--r);margin-top:6px}.puckColorOption input[type=color]{width:34px;height:28px;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--fill);cursor:pointer}
 .optionButtons{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
 .configExport{display:block;width:100%;min-height:150px;margin-top:12px;padding:12px;resize:vertical;border:0;border-radius:var(--r);background:var(--surface);color:var(--ink);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 0 0 1px var(--line) inset}
 .commandsCard{max-height:94vh;overflow:auto}
