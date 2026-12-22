@@ -44,3 +44,24 @@ test('robots : choix inconnu → Formula Hockey (référence) ; chaque choix a u
   for (const id of RB.IDS) assert.ok(RB.LABELS[id]);
   assert.ok(RB.IDS.includes('custom') && RB.IDS.includes('param'));
 });
+
+test('interface : les panneaux dynamiques du laboratoire IA sont traduits', () => {
+  const cases = [
+    ['Laboratoire IA', 'Laboratório de IA'],
+    ['① Qui joue ?', '① Quem joga?'],
+    ['② Enregistrer', '② Gravar'],
+    ['③ Évaluer', '③ Avaliar'],
+    ['④ Mes modèles', '④ Meus modelos'],
+    ['Aucun robot humain à enregistrer.', 'Nenhum robô humano para gravar.'],
+    ['Enregistrement… (arrêt auto en fin de match)', 'Gravando… (para automaticamente no fim da partida)'],
+    ['Supprimer cette session ?', 'Excluir esta sessão?'],
+    ['Classement impossible : problème', 'Não foi possível classificar: problema'],
+    ['Évaluation impossible : problème', 'Não foi possível avaliar: problema'],
+    ['Modèle prêt : test', 'Modelo pronto: test'],
+    ['Modèle « test » importé.', 'Modelo « test » importado.'],
+    ['Aperçu du robot vu de dessus', 'Prévia do robô vista de cima'],
+    ['Couleur d’origine', 'Cor original'],
+    ['Config copiée', 'Configuração copiada']
+  ];
+  for (const [fr, pt] of cases) assert.equal(tr(fr), pt, fr);
+});
