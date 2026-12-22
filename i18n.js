@@ -56,7 +56,7 @@ const PT = {
   // --- en jeu ---
   'Vitesse': 'Velocidade', 'Roues au sol': 'Rodas no chão', 'État': 'Estado', 'Sol': 'Solo', 'Renversé': 'Capotado', 'Oui': 'Sim', 'Non': 'Não',
   'Palets': 'Discos', 'Bleu': 'Azul', 'Rouge': 'Vermelho', '‹ Menu': '‹ Menu', 'Réglages': 'Ajustes', 'CAM': 'CÂM', 'DIAG': 'DIAG',
-  'Iso': 'Iso', 'Latérale': 'Lateral', 'Derrière le but': 'Atrás do gol', 'Suivi': 'Seguimento',
+  'Iso': 'Iso', 'Latérale': 'Lateral', 'Derrière le but': 'Atrás do gol', 'Suivi': 'Seguimento', 'Tous les robots': 'Todos os robôs',
   'Victoire équipe bleue': 'Vitória da equipe azul', 'Victoire équipe rouge': 'Vitória da equipe vermelha',
   'Égalité : mort subite': 'Empate: morte súbita', 'Mort subite': 'Morte súbita',
   'But · équipe bleue': 'Gol · equipe azul', 'But · équipe rouge': 'Gol · equipe vermelha', 'Remise en jeu': 'Reinício de jogo',
