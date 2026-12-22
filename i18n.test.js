@@ -20,7 +20,12 @@ test('tr : texte exact, espaces conservés, modèle à variable, texte inconnu e
   assert.equal(tr('Équipe violette'), 'Equipe violeta');
   assert.equal(tr('Équipe orange'), 'Equipe laranja');
   assert.equal(tr('Équipe blanche'), 'Equipe branca');
-  assert.equal(tr('Avancer'), 'Avançar');
+  assert.equal(tr('Importer un robot'), 'Importar um robô');
+    assert.equal(tr('Supprimer'), 'Excluir');
+    assert.equal(tr('Utiliser (bleu 1)'), 'Usar (azul 1)');
+    assert.equal(tr('Couleur personnalisée'), 'Cor personalizada');
+    assert.equal(tr('Lance la partie avec 0 joueur humain (réglage « Joueurs humains »).'), 'Inicie a partida com 0 jogadores humanos (ajuste « Jogadores humanos »).');
+    assert.equal(tr('Avancer'), 'Avançar');
   assert.equal(tr('  Avancer \n'), '  Avançar \n');
   assert.equal(tr('Joueur 2'), 'Jogador 2');
   assert.equal(tr('Robot rouge 1'), 'Robô vermelho 1');
