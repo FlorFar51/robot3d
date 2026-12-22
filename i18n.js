@@ -28,7 +28,7 @@ const PT = {
   'Durée du match (règlement : 5 min, sans périodes, temps effectif)': 'Duração da partida (regulamento: 5 min, sem períodos, tempo efetivo)',
   'Score pour gagner (0 = aucun : le règlement ne fixe que la durée)': 'Pontuação para vencer (0 = nenhuma: o regulamento só fixa a duração)',
   'Palet remis au centre après un but (1 = oui, 0 = non : il reste en place)': 'Disco volta ao centro após um gol (1 = sim, 0 = não: fica onde está)',
-  'Délai remise en jeu': 'Atraso para reiniciar o jogo', 'Diamètre du palet': 'Diâmetro do disco', 'Masse du palet': 'Massa do disco',
+  'Délai remise en jeu': 'Atraso para reiniciar o jogo', 'Diamètre du palet': 'Diâmetro do disco', 'Masse du palet': 'Massa do disco', 'Couleur du palet': 'Cor do disco',
   'Rebond du palet': 'Quique do disco', 'Friction/glissement du palet': 'Atrito/deslize do disco',
   // --- joueurs et robots ---
   'Joueur {n}': 'Jogador {n}', 'Commande du joueur {n}': 'Controle do jogador {n}',
