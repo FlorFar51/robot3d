@@ -1,68 +1,76 @@
-# Robot Push Lab V15
+# Combat de hockey
 
-Simulateur 3D de robots pousseurs et de hockey, développé en HTML, CSS et JavaScript avec Three.js et Rapier. Le projet réunit un laboratoire de conception et d'essais, des outils d'intelligence artificielle et un mode Hockey jouable.
+**Combat de hockey** est un simulateur 3D de robots conçu autour d'un jeu de hockey. Il permet de piloter des robots, de configurer des matchs et de tester leur comportement dans un environnement physique simulé avec Three.js et Rapier.
 
 > Branche documentée : `backup22_12`
 
 ## Fonctionnalités
 
-### Laboratoire et essais
-- Test manuel d'un robot et réglage de ses paramètres physiques.
-- Simulation de plusieurs palets et obstacles dans le laboratoire.
-- Réglages de géométrie, masse, centre de gravité, suspension, roues, adhérence et amortissement.
-- Affichage d'informations de simulation et outils de diagnostic.
+### Modes de jeu et essais
+- Matchs de hockey **1v1, 2v2 et 3v3**.
+- Mode **Solo** : un joueur sans adversaire.
+- Répartition configurable entre joueurs humains et robots contrôlés par l'IA.
+- Mode Test manuel et mode Test IA.
+- Paramètres physiques et réglages de simulation.
 
-### Mode Hockey
-- Matchs **1v1, 2v2 et 3v3**, ainsi qu'un mode **Solo** sans adversaire.
-- Répartition configurable entre joueurs humains et IA.
+### Configuration des matchs
 - Difficulté de l'IA réglable.
-- Score, chronomètre, durée de match, score de victoire et remise en jeu du palet configurables.
-- Paramètres dédiés au terrain, aux buts, au palet et aux robots.
-- Plusieurs vues caméra : latérale, derrière le but, suivi d'un robot et **vue collective cadrant tous les robots**.
+- Durée du match, score de victoire et chronomètre.
+- Remise au centre du palet après un but activable ou désactivable.
+- Réglages du terrain, des buts, du palet et des robots.
+
+### Caméras
+- Vue latérale.
+- Vue derrière le but.
+- Vue de suivi d'un robot.
+- **Vue collective** cadrant l'ensemble des robots.
 
 ### Commandes
 - Clavier configurable (ZQSD par défaut).
 - Manettes compatibles avec l'API Gamepad du navigateur.
-- Jusqu'à **quatre profils de manette indépendants**, avec affectation des axes et boutons et inversion séparée des axes.
+- Jusqu'à **quatre profils de manette indépendants**.
+- Affectation personnalisable des axes et des boutons.
+- Inversion indépendante de l'avance/recul et de la rotation pour chaque profil.
 - Test en direct des entrées de la manette.
-- Commandes de réinitialisation, changement de caméra et diagnostic configurables.
 
-### Robots et IA
-- Bibliothèque de robots et import de modèles 3D (STEP, STL, OBJ, GLB selon les formats pris en charge par le module d'import).
-- Panneaux dédiés à l'enregistrement de données, aux modèles IA et à leur évaluation.
-- Outils de scénarios et de récupération pour les essais IA.
+### Robots et intelligence artificielle
+- Bibliothèque de robots.
+- Import de modèles 3D (STEP, STL, OBJ, GLB selon les formats pris en charge par le module d'import).
+- Outils d'enregistrement de données, de gestion de modèles IA, d'évaluation et de scénarios.
 
-## Lancer le projet
+## Lancer le jeu
 
-Le projet utilise des modules JavaScript et importe Three.js et Rapier depuis un CDN. Il doit être servi par un serveur HTTP local : l'ouverture directe de `index.html` avec `file://` peut empêcher le chargement des modules.
+Le projet fonctionne dans un navigateur et utilise des modules JavaScript. Three.js et Rapier sont chargés depuis un CDN.
 
-Par exemple, avec Python installé :
+Il faut lancer un serveur HTTP local plutôt que d'ouvrir directement `index.html` avec `file://`.
+
+Avec Python :
 
 ```bash
 python -m http.server 8000
 ```
 
-Puis ouvrir :
+Puis ouvrir cette adresse dans le navigateur :
 
 ```text
 http://localhost:8000
 ```
 
-Aucune étape de compilation n'est nécessaire pour lancer la version navigateur. Une connexion Internet est nécessaire pour charger les dépendances hébergées sur le CDN.
+Aucune compilation n'est nécessaire. Une connexion Internet est requise pour charger les dépendances hébergées sur le CDN.
 
-## Utilisation
+## Prise en main
 
-1. Ouvrir le projet dans le navigateur via le serveur local.
-2. Choisir **Test manuel**, **Test IA** ou configurer un match dans le menu.
-3. Ouvrir **Configuration** pour ajuster les paramètres du robot, de la simulation ou du match.
-4. Ouvrir **Commandes** pour remapper le clavier ou configurer les profils de manette.
-5. En mode Hockey, choisir le format, le nombre de joueurs humains, les robots et la difficulté de l'IA avant de lancer le match.
+1. Lancer le serveur local et ouvrir le jeu dans le navigateur.
+2. Choisir **Test manuel**, **Test IA** ou configurer un match de hockey.
+3. Dans **Configuration**, ajuster les paramètres du robot, du terrain et du match.
+4. Dans **Commandes**, personnaliser le clavier et les profils de manette.
+5. Pour un match, sélectionner le format, les joueurs humains, les robots et la difficulté de l'IA, puis lancer la partie.
 
 Les réglages et affectations de commandes sont conservés dans le stockage local du navigateur.
 
-## Commandes par défaut
+## Commandes clavier par défaut
 
-| Action | Clavier |
+| Action | Touche |
 |---|---|
 | Avancer | Z |
 | Reculer | S |
@@ -72,7 +80,7 @@ Les réglages et affectations de commandes sont conservés dans le stockage loca
 | Changer de caméra | C |
 | Diagnostic | V |
 
-Les commandes clavier et manette peuvent être modifiées depuis le panneau **Commandes**. Pour une manette, la première utilisation peut nécessiter d'appuyer sur un bouton après l'avoir connectée afin que le navigateur la détecte.
+Les commandes peuvent être modifiées depuis le panneau **Commandes**. Pour détecter une manette, connecte-la puis appuie sur un bouton si le navigateur ne l'a pas encore reconnue.
 
 ## Structure du projet
 
@@ -86,9 +94,8 @@ Les commandes clavier et manette peuvent être modifiées depuis le panneau **Co
 | `colors.js`, `i18n.js` | Couleurs et traductions |
 | `ai/` | Enregistrement, caractéristiques, modèles, évaluation, scénarios et outils IA |
 
-## Notes
+## Informations techniques
 
-- Les paramètres sont exprimés en unités SI lorsque cela s'applique (mètres, kilogrammes, secondes).
-- Les réglages du laboratoire et ceux du mode Hockey sont organisés par catégories dans la configuration.
-- Les performances et le comportement dépendent du navigateur et de la puissance de la machine.
+- Les paramètres physiques utilisent les unités SI lorsque cela s'applique : mètres, kilogrammes et secondes.
+- Les performances dépendent du navigateur et de la puissance de la machine.
 - Les fonctions de manette nécessitent un navigateur prenant en charge l'API Gamepad.
