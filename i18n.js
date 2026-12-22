@@ -235,7 +235,6 @@ const PT = {
   'Adversaire': 'Adversário',
   'Importer un modèle (.onnx + .json)': 'Importar um modelo (.onnx + .json)',
   'fichier .json inattendu': 'arquivo .json inesperado',
-  '■ Arrêter': '■ Parar',
   'dég.renforcé': 'liberação reforçada',
   'dég.classique': 'liberação clássica',
 };
