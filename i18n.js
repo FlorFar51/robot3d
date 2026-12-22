@@ -212,6 +212,19 @@ const PT = {
   'Supprimer « {x} » ?': 'Excluir « {x} »?',
   '{x} : {y} partie(s) lue(s). Vérifie l’aperçu puis valide.': '{x}: {y} peça(s) lida(s). Confira a prévia e confirme.',
 
+
+  // --- exercices de placement du laboratoire IA ---
+  'Collé au mur': 'Encostado na parede',
+  'Coincé dans un coin': 'Preso em um canto',
+  'Dos au palet': 'De costas para o disco',
+  'Loin du palet': 'Longe do disco',
+  'Palet contre le mur': 'Disco junto à parede',
+  'Pousser le palet en ligne droite': 'Empurrar o disco em linha reta',
+  'Tourner à 90° vers le palet': 'Girar 90° em direção ao disco',
+  'Demi-tour (palet derrière)': 'Meia-volta (disco atrás)',
+  'Repérer le palet (cap au hasard)': 'Localizar o disco (orientação aleatória)',
+  'exercice inconnu : {x}': 'exercício desconhecido: {x}',
+
 };
 const STORE = 'robotPushLabLang', ATTRS = ['aria-label', 'placeholder', 'title', 'alt'];
 const EXACT = new Map(Object.entries(PT)), PAT = [];
