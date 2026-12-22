@@ -4,7 +4,7 @@
 // Un texte absent du dictionnaire reste en français (jamais de texte vide ni de clé affichée).
 const PT = {
   // --- menu ---
-  'Combat de hockey': 'Combate de hockey', 'Jouer': 'Jogar', 'Match': 'Partida', 'Joueurs': 'Jogadores', 'Robots': 'Robôs', 'Origine': 'Original', 'Équipe bleue': 'Equipe azul', 'Équipe rouge': 'Equipe vermelha', 'Palet au centre après un but': 'Disco no centro após um gol', 'Vous seul, sans adversaire': 'Só você, sem adversário',
+  'Combat de hockey': 'Combate de hockey', 'Jouer': 'Jogar', 'Match': 'Partida', 'Joueurs': 'Jogadores', 'Robots': 'Robôs', 'Origine': 'Original', 'Équipe bleue': 'Equipe azul', 'Équipe rouge': 'Equipe vermelha', 'Équipe indigo': 'Equipe índigo', 'Équipe violette': 'Equipe violeta', 'Équipe rose': 'Equipe rosa', 'Équipe orange': 'Equipe laranja', 'Équipe jaune': 'Equipe amarela', 'Équipe verte': 'Equipe verde', 'Équipe cyan': 'Equipe ciano', 'Équipe blanche': 'Equipe branca', 'Équipe grise': 'Equipe cinza', 'Palet au centre après un but': 'Disco no centro após um gol', 'Vous seul, sans adversaire': 'Só você, sem adversário',
   'Hockey de robots et laboratoire de physique.': 'Hóquei de robôs e laboratório de física.',
   'Hockey': 'Hóquei', 'Format': 'Formato', 'Solo': 'Solo', 'Joueurs humains': 'Jogadores humanos',
   'Difficulté de l’IA': 'Dificuldade da IA', 'Palet remis au centre après un but': 'Disco volta ao centro após um gol',
