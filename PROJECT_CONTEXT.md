@@ -367,3 +367,6 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 ## 18/12/2026 — Banc d'évaluation headless (hors navigateur, parallèle)
 - `headless/` : `boot.mjs` démarre le vrai `main.js` sous Node (jsdom pour le DOM, three.js avec rendu factice, Rapier et onnxruntime-web npm, `fetch` relatif lu sur disque, lecteur STEP `occt-import-js` npm) via les hooks `loader.mjs` ; `worker.mjs` joue une part des matchs (`runEvaluation({ indices })`), `run.mjs` répartit sur tous les cœurs et affiche le tableau habituel. `main.js` expose `globalThis.__rpl` si `__RPL_HEADLESS` ; `model-panel.js` : `setEvalControllers`. Essai sous Node : 85 s de jeu en 28 s sur un cœur, 0 erreur d'inférence. À valider contre le navigateur (voir `headless/README.md`).
 - Correction : `ai/eval-panel.js` du zip « engine » contenait une faute de syntaxe (`let` dans une liste `const`) ; corrigée. Vérifier les fichiers en mode module (copie en `.mjs`).
+
+## 22/12/2026 — Soulèvement au choc
+Je ne l'ai pas validé en jeu avec les moteurs. Pour l'ajuster, change la ligne FLEX dans main.js : baisse force (0,5) si ça saute trop, et vibration (0,3) règle le tremblement.
