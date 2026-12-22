@@ -224,6 +224,10 @@ const PT = {
   'Tourner à 90° vers le palet': 'Girar 90° em direção ao disco',
   'Demi-tour (palet derrière)': 'Meia-volta (disco atrás)',
   'Repérer le palet (cap au hasard)': 'Localizar o disco (orientação aleatória)',
+  '● Enregistrer': '● Gravar',
+  'Sessions': 'Sessões',
+  '▶ Lancer': '▶ Iniciar',
+  '■ Annuler': '■ Cancelar',
   'exercice inconnu : {x}': 'exercício desconhecido: {x}',
 
 };
