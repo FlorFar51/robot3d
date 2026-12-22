@@ -1,6 +1,6 @@
 // Langue de l'interface : français (texte source du code) ou portugais du Brésil.
 // Principe : le code garde ses textes français ; ce module traduit les nœuds texte et attributs du DOM (au chargement, puis à chaque changement de l'interface)
-// à partir du dictionnaire ci-dessous. Une clé contenant {x} est un modèle : {x} capture une valeur recopiée telle quelle.
+// à partir du dictionnaire ci-dessous. Une clé contenant {x} est un modèle : {x} capture une valeur, traduite uniquement si elle possède elle-même une entrée exacte.
 // Un texte absent du dictionnaire reste en français (jamais de texte vide ni de clé affichée).
 const PT = {
   // --- menu ---
@@ -139,6 +139,7 @@ const PT = {
   'Terminé.': 'Concluído.',
   'Aucun match terminé.': 'Nenhuma partida concluída.',
   'Évaluation impossible : {x}': 'Não foi possível avaliar: {x}',
+  'problème': 'problema',
   'Classement impossible : {x}': 'Não foi possível classificar: {x}',
   'Supprimer cette évaluation ?': 'Excluir esta avaliação?',
   'Aucune évaluation': 'Nenhuma avaliação',
@@ -235,7 +236,7 @@ export const tr = s => {
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), core = m[2];
   if (!core || /^[\d\s.,:;+\-–/%·×≈Ø()]*$/.test(core)) return s;
   let out = EXACT.get(core);
-  if (out === undefined) for (const [re, t] of PAT) { const g = re.exec(core); if (g) { out = t.replace(/\{(\w+)\}/g, (_, n) => g.groups[n]); break } }
+  if (out === undefined) for (const [re, t] of PAT) { const g = re.exec(core); if (g) { out = t.replace(/\{(\w+)\}/g, (_, n) => tr(g.groups[n])); break } }
   return out === undefined ? s : m[1] + out + m[3];
 };
 export const detect = (langs = globalThis.navigator?.languages) => {
