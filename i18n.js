@@ -230,6 +230,14 @@ const PT = {
   '■ Annuler': '■ Cancelar',
   'exercice inconnu : {x}': 'exercício desconhecido: {x}',
 
+  // --- derniers libellés des panneaux IA ---
+  'Mon robot': 'Meu robô',
+  'Adversaire': 'Adversário',
+  'Importer un modèle (.onnx + .json)': 'Importar um modelo (.onnx + .json)',
+  'fichier .json inattendu': 'arquivo .json inesperado',
+  '■ Arrêter': '■ Parar',
+  'dég.renforcé': 'liberação reforçada',
+  'dég.classique': 'liberação clássica',
 };
 const STORE = 'robotPushLabLang', ATTRS = ['aria-label', 'placeholder', 'title', 'alt'];
 const EXACT = new Map(Object.entries(PT)), PAT = [];
