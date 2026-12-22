@@ -290,3 +290,5 @@ body.started #langSwitch{top:calc(max(env(safe-area-inset-top),16px) + 44px)}
 @media (max-width:650px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side{flex-direction:row;flex-wrap:wrap;gap:4px;padding:10px}.side h2{width:100%}.side nav{flex-direction:row;margin:0}}
 /* Souris : le joystick tactile est inutile sur ordinateur */
 @media (hover:hover) and (pointer:fine){#joystick{display:none}}
+
+#padTabs{width:max-content;margin-bottom:8px}.commandsCard #padTabs button[aria-pressed=true]{background:var(--accent-btn);color:var(--accent-ink)}
