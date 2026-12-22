@@ -48,6 +48,10 @@ test('robots : choix inconnu → Formula Hockey (référence) ; chaque choix a u
 test('interface : les panneaux dynamiques du laboratoire IA sont traduits', () => {
   const cases = [
     ['Laboratoire IA', 'Laboratório de IA'],
+    ['■ Annuler', '■ Cancelar'],
+    ['▶ Lancer', '▶ Iniciar'],
+    ['Sessions', 'Sessões'],
+    ['● Enregistrer', '● Gravar'],
     ['① Qui joue ?', '① Quem joga?'],
     ['② Enregistrer', '② Gravar'],
     ['③ Évaluer', '③ Avaliar'],
