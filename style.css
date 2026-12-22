@@ -267,3 +267,26 @@ body.started #langSwitch{top:calc(max(env(safe-area-inset-top),16px) + 44px)}
 .origBtn[aria-pressed="true"]{background:var(--accent-btn);color:var(--accent-ink)}
 .teamDot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
 .teamDot.t0{background:var(--team0,#1aa4dc)}.teamDot.t1{background:var(--team1,#e8553d)}
+
+/* ===== Menu façon app Mac : barre latérale + contenu extensible ===== */
+#menu{display:block;padding:0;overflow:hidden}
+.app{width:100%;display:grid;grid-template-columns:clamp(200px,18vw,260px) 1fr;height:100%}
+.side{display:flex;flex-direction:column;gap:16px;padding:20px 12px;background:var(--surface-2);border-right:1px solid var(--line)}
+.side h2{padding:0 10px;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.side nav{display:flex;flex-direction:column;gap:2px}.sideEnd{margin-top:auto}
+.navBtn{height:32px;padding:0 10px;border-radius:7px;text-align:left;font-size:14px}
+.navBtn:active{background:var(--fill-2)}
+@media (hover:hover){.navBtn:hover{background:var(--fill)}}
+.content{display:flex;flex-direction:column;min-width:0;min-height:0}
+.panels{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:20px;align-content:start;padding:64px clamp(16px,3vw,40px) 24px}
+.panels h3{margin:0 0 6px 4px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.panels .group{overflow:visible}
+.panels #qColors>.line,.panels #qDevices>.line{border-top:1px solid var(--line)}
+.content footer{display:flex;justify-content:flex-end;padding:12px clamp(16px,3vw,40px);border-top:1px solid var(--line)}
+.content footer .primary{width:200px;height:40px;border-radius:9px;font-size:15px}
+.colorMenu{position:relative}
+.colorMenu summary{display:block;list-style:none}.colorMenu summary::-webkit-details-marker{display:none}
+.colorMenu .swatches{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:232px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:var(--shadow),0 0 0 1px var(--line)}
+@media (max-width:650px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side{flex-direction:row;flex-wrap:wrap;gap:4px;padding:10px}.side h2{width:100%}.side nav{flex-direction:row;margin:0}}
+/* Souris : le joystick tactile est inutile sur ordinateur */
+@media (hover:hover) and (pointer:fine){#joystick{display:none}}
