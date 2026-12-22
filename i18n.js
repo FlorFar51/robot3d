@@ -108,7 +108,7 @@ const PT = {
   'Garder les couleurs du fichier du robot (ex. Formula Hockey : noir, roues bleues) au lieu de la couleur d’équipe': 'Manter as cores do arquivo do robô (ex.: Formula Hockey: preto, rodas azuis) em vez da cor da equipe',
   'Lance la partie avec 0 joueur humain (réglage « Joueurs humains »).': 'Inicie a partida com 0 jogadores humanos (ajuste « Jogadores humanos »).',
   'Évaluation : hockey 1v1 uniquement.': 'Avaliação: somente hóquei 1 contra 1.',
-  'Exercice « {x} » placé : robot ({a} ; {b}), palet ({c} ; {d}).': 'Exercício « {x} » posicionado: robô ({a} ; {b}), disco ({c} ; {d}).'
+  'Exercice « {x} » placé : robot ({a} ; {b}), palet ({c} ; {d}).': 'Exercício « {x} » posicionado: robô ({a} ; {b}), disco ({c} ; {d}).',
   'Conforme au gabarit Micro (20 × 20 cm, 454 g)': 'Conforme ao gabarito Micro (20 × 20 cm, 454 g)',
   'Lecture de {x}…': 'Lendo {x}…', 'Enregistrement…': 'Salvando…', 'Import annulé.': 'Importação cancelada.',
   'Import annulé : le robot actif est conservé.': 'Importação cancelada: o robô ativo foi mantido.',
