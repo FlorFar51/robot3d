@@ -100,6 +100,6 @@ export function buildDataset(texts, names = [], { daggerWeight = 2, trim = true,
     d.w = d.w.map((v, i) => { const g = grp(i); return g && f[g] ? +(v * f[g]).toFixed(4) : v; });
     d.mix = { version: 1, requested: mix, factors: Object.fromEntries(present.map((g) => [g, +f[g].toFixed(3)])), rows: Object.fromEntries(['demo', 'dagger', 'exo'].map((g) => [g, d.w.filter((_, i) => grp(i) === g).length])) };
   }
-  if (awr) d.awr = { version: 1, ...(awr === true ? AWR_DEFAULTS : awr), rows: d.src.filter((v) => v === 'h' || v === 'e').length, modelRows: d.src.filter((v) => v === 'm').length };
+  if (awr) d.awr = { version: 1, ...(awr === true ? AWR_DEFAULTS : awr), rows: d.src.filter((v) => v === 'h' || v === 'e').length, modelRows: d.src.filter((v) => v === 'm').length, boosted: d.sessions.reduce((n, s) => n + (s.awr?.boosted || 0), 0), reduced: d.sessions.reduce((n, s) => n + (s.awr?.reduced || 0), 0) };
   return d;
 }
