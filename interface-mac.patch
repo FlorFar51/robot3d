@@ -1,0 +1,136 @@
+diff --git a/ai/index.html b/ai/index.html
+index 838c668..f5ae5ef 100644
+--- a/ai/index.html
++++ b/ai/index.html
+@@ -1,7 +1,7 @@
+ <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Robot Push Lab V20</title><link rel="stylesheet" href="style.css?v=20261127-import-v1"></head><body>
+ <div id="menu"><div class="card">
+ <div class="appIcon" aria-hidden="true">🤖</div>
+-<h2>Robot Push Lab <b>V20</b></h2>
++<h2>Combat de hockey</h2>
+ <p class="lead">Hockey de robots et laboratoire de physique.</p>
+ <section class="menuSection hockeySection"><h3>Hockey</h3>
+ <div class="group" id="quickSetup">
+diff --git a/i18n.js b/i18n.js
+index 289b916..e74d9b6 100644
+--- a/i18n.js
++++ b/i18n.js
+@@ -4,6 +4,7 @@
+ // Un texte absent du dictionnaire reste en français (jamais de texte vide ni de clé affichée).
+ const PT = {
+   // --- menu ---
++  'Combat de hockey': 'Combate de hóquei', 'Jouer': 'Jogar', 'Match': 'Partida', 'Joueurs': 'Jogadores', 'Robots': 'Robôs', 'Origine': 'Original', 'Équipe bleue': 'Equipe azul', 'Équipe rouge': 'Equipe vermelha', 'Palet au centre après un but': 'Disco no centro após um gol', 'Vous seul, sans adversaire': 'Só você, sem adversário',
+   'Hockey de robots et laboratoire de physique.': 'Hóquei de robôs e laboratório de física.',
+   'Hockey': 'Hóquei', 'Format': 'Formato', 'Solo': 'Solo', 'Joueurs humains': 'Jogadores humanos',
+   'Difficulté de l’IA': 'Dificuldade da IA', 'Palet remis au centre après un but': 'Disco volta ao centro após um gol',
+diff --git a/index.html b/index.html
+index 3b97562..ac590c6 100644
+--- a/index.html
++++ b/index.html
+@@ -1,26 +1,26 @@
+-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Robot Push Lab V20</title><link rel="stylesheet" href="style.css?v=20261215-col-v1"></head><body>
+-<div id="menu"><div class="card">
+-<div class="appIcon" aria-hidden="true">🤖</div>
+-<h2>Robot Push Lab <b>V20</b></h2>
+-<p class="lead">Hockey de robots et laboratoire de physique.</p>
+-<section class="menuSection hockeySection"><h3>Hockey</h3>
+-<div class="group" id="quickSetup">
+-<div class="line"><span>Format</span><div class="seg" role="group" aria-label="Format du match"><button type="button" data-n="solo" aria-pressed="false">Solo</button><button type="button" data-n="1" aria-pressed="true">1v1</button><button type="button" data-n="2" aria-pressed="false">2v2</button><button type="button" data-n="3" aria-pressed="false">3v3</button></div></div>
++<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Combat de hockey</title><link rel="stylesheet" href="style.css?v=20261222-mac"></head><body>
++<div id="menu"><div class="app">
++<aside class="side"><h2>Combat de hockey</h2>
++<nav><button id="human" class="navBtn">Test manuel</button><button id="ai" class="navBtn">Test IA</button></nav>
++<nav class="sideEnd"><button id="optionsOpen" class="navBtn">Configuration</button><button id="commandsOpen" class="navBtn">Commandes</button></nav></aside>
++<main class="content">
++<div id="quickSetup" class="panels">
++<section><h3>Match</h3><div class="group">
++<div class="line"><span>Format</span><div class="seg" role="group" aria-label="Format du match"><button type="button" data-n="solo" aria-pressed="false" title="Vous seul, sans adversaire">Solo</button><button type="button" data-n="1" aria-pressed="true">1v1</button><button type="button" data-n="2" aria-pressed="false">2v2</button><button type="button" data-n="3" aria-pressed="false">3v3</button></div></div>
++<div class="line col soloHide"><label for="qAi">Difficulté de l’IA</label><div class="rangeLine"><input id="qAi" type="range" min="1" max="10" step="1" value="5"><output id="qAiOut">5</output></div></div>
++<div class="line"><label for="qReset">Palet au centre après un but</label><input id="qReset" type="checkbox" class="switch" role="switch" checked></div>
++<div id="qColors"></div>
++</div></section>
++<section><h3>Joueurs</h3><div class="group">
+ <div class="line soloHide"><span>Joueurs humains</span><div class="stepper"><button type="button" id="qHumMinus" aria-label="Un joueur de moins">−</button><output id="qHumans">1</output><button type="button" id="qHumPlus" aria-label="Un joueur de plus">+</button></div></div>
+ <div id="qDevices"></div>
+-<div id="qRobots"></div>
+-<div id="qColors"></div>
+-<div class="line col soloHide"><label for="qAi">Difficulté de l’IA</label><div class="rangeLine"><input id="qAi" type="range" min="1" max="10" step="1" value="5"><output id="qAiOut">5</output></div></div>
+-<div class="line"><label for="qReset">Palet remis au centre après un but</label><input id="qReset" type="checkbox" class="switch" role="switch" checked></div>
++</div></section>
++<section><h3>Robots</h3><div class="group" id="qRobots"></div></section>
+ </div>
+-<button id="hockey" class="primary">Jouer au hockey</button>
+-<small>Solo : vous seul, sans adversaire (1v0). En Automatique, le joueur 1 joue au clavier A ou à la manette 1, le joueur 2 aux flèches ou à la manette 2. Les autres réglages sont dans Configuration.</small></section>
+-<section class="menuSection"><h3>Laboratoire</h3>
+-<div class="group list"><button id="human" class="rowBtn">Test manuel</button><button id="ai" class="rowBtn">Test IA</button><button id="optionsOpen" class="rowBtn">Configuration</button><button id="commandsOpen" class="rowBtn">Commandes</button></div>
+-<small>Tests libres, palets multiples et diagnostic physique.</small></section>
+-</div></div>
+-<div id="options" class="hidden"><div class="optionsCard"><header class="sheetHead"><div><h2>Configuration <b>V20</b></h2><p>Robot, arène et match. Les réglages s’appliquent au prochain lancement.</p></div><button id="optionsClose" class="tinted">Terminé</button></header><input id="optionSearch" type="search" placeholder="Rechercher un réglage" aria-label="Rechercher un réglage" autocomplete="off"><div id="optionGrid"></div><div class="optionButtons"><button id="defaults" class="tinted">Valeurs par défaut</button><button class="exportConfig tinted">Exporter la config</button></div><textarea class="configExport hidden" readonly placeholder="La configuration exportée apparaîtra ici."></textarea></div></div><div id="commandsPanel" class="hidden"><div class="commandsCard"><header><div><h2>Commandes</h2><p>Configure le clavier et la manette.</p></div><button id="commandsClose">Terminé</button></header><div class="padStatus" id="padStatus"><i></i><div><b>Aucune manette détectée</b><small>Branche ta manette puis appuie sur un bouton.</small></div></div><div class="commandColumns"><section><h3>Clavier</h3><p>Clique sur une touche puis presse la nouvelle touche.</p><div class="commandRows"><div><span>Avancer</span><button data-keybind="forward">Z</button></div><div><span>Reculer</span><button data-keybind="back">S</button></div><div><span>Tourner à gauche</span><button data-keybind="left">Q</button></div><div><span>Tourner à droite</span><button data-keybind="right">D</button></div><div><span>Réinitialiser</span><button data-keybind="reset">R</button></div><div><span>Caméra</span><button data-keybind="camera">C</button></div><div><span>Diagnostic</span><button data-keybind="diag">V</button></div></div></section><section><h3>Manette</h3><p>Clique sur une commande puis déplace un axe ou appuie sur un bouton.</p><div class="commandRows"><div><span>Avance / recul</span><button data-axis="throttle">Axe 3</button></div><div><span>Rotation</span><button data-axis="steering">Axe 1</button></div><div><span>Réinitialiser</span><button data-padbutton="reset">Bouton 1</button></div><div><span>Caméra</span><button data-padbutton="camera">Bouton 2</button></div><div><span>Diagnostic</span><button data-padbutton="diag">Bouton 3</button></div></div><div class="invertOptions"><label><input id="invertThrottle" type="checkbox"> Inverser avance / recul</label><label><input id="invertSteering" type="checkbox"> Inverser la rotation</label></div></section></div><div class="liveTest"><b>Test en direct</b><div><span>Avance / recul</span><meter id="throttleMeter" min="-1" max="1" low="-0.01" high="0.01" optimum="0" value="0"></meter><output id="throttleValue">0 %</output></div><div><span>Rotation</span><meter id="steeringMeter" min="-1" max="1" value="0"></meter><output id="steeringValue">0 %</output></div><small id="assignHint">Les réglages sont sauvegardés automatiquement.</small></div><button id="resetCommands">Réinitialiser toutes les commandes</button></div></div><div id="loading">Chargement du moteur et du robot…</div><div id="hud"><h1>Robot Push Lab <small>V20</small></h1><div class="stats"><span>Vitesse <b id="speed">0.0</b> m/s</span><span>Roues au sol <b id="contacts">0/2</b></span><span>État <b id="state">Sol</b></span><span>Caméra <b id="camstate">Iso</b></span><span>Diagnostic <b id="diagstate">Oui</b></span><span>Palets <b id="puckCount">0</b></span></div></div>
++<footer><button id="hockey" class="primary">Jouer</button></footer>
++</main></div></div>
++<div id="options" class="hidden"><div class="optionsCard"><header class="sheetHead"><div><h2>Configuration</h2><p>Robot, arène et match. Les réglages s’appliquent au prochain lancement.</p></div><button id="optionsClose" class="tinted">Terminé</button></header><input id="optionSearch" type="search" placeholder="Rechercher un réglage" aria-label="Rechercher un réglage" autocomplete="off"><div id="optionGrid"></div><div class="optionButtons"><button id="defaults" class="tinted">Valeurs par défaut</button><button class="exportConfig tinted">Exporter la config</button></div><textarea class="configExport hidden" readonly placeholder="La configuration exportée apparaîtra ici."></textarea></div></div><div id="commandsPanel" class="hidden"><div class="commandsCard"><header><div><h2>Commandes</h2><p>Configure le clavier et la manette.</p></div><button id="commandsClose">Terminé</button></header><div class="padStatus" id="padStatus"><i></i><div><b>Aucune manette détectée</b><small>Branche ta manette puis appuie sur un bouton.</small></div></div><div class="commandColumns"><section><h3>Clavier</h3><p>Clique sur une touche puis presse la nouvelle touche.</p><div class="commandRows"><div><span>Avancer</span><button data-keybind="forward">Z</button></div><div><span>Reculer</span><button data-keybind="back">S</button></div><div><span>Tourner à gauche</span><button data-keybind="left">Q</button></div><div><span>Tourner à droite</span><button data-keybind="right">D</button></div><div><span>Réinitialiser</span><button data-keybind="reset">R</button></div><div><span>Caméra</span><button data-keybind="camera">C</button></div><div><span>Diagnostic</span><button data-keybind="diag">V</button></div></div></section><section><h3>Manette</h3><p>Clique sur une commande puis déplace un axe ou appuie sur un bouton.</p><div class="commandRows"><div><span>Avance / recul</span><button data-axis="throttle">Axe 3</button></div><div><span>Rotation</span><button data-axis="steering">Axe 1</button></div><div><span>Réinitialiser</span><button data-padbutton="reset">Bouton 1</button></div><div><span>Caméra</span><button data-padbutton="camera">Bouton 2</button></div><div><span>Diagnostic</span><button data-padbutton="diag">Bouton 3</button></div></div><div class="invertOptions"><label><input id="invertThrottle" type="checkbox"> Inverser avance / recul</label><label><input id="invertSteering" type="checkbox"> Inverser la rotation</label></div></section></div><div class="liveTest"><b>Test en direct</b><div><span>Avance / recul</span><meter id="throttleMeter" min="-1" max="1" low="-0.01" high="0.01" optimum="0" value="0"></meter><output id="throttleValue">0 %</output></div><div><span>Rotation</span><meter id="steeringMeter" min="-1" max="1" value="0"></meter><output id="steeringValue">0 %</output></div><small id="assignHint">Les réglages sont sauvegardés automatiquement.</small></div><button id="resetCommands">Réinitialiser toutes les commandes</button></div></div><div id="loading">Chargement du moteur et du robot…</div><div id="hud"><h1>Combat de hockey</h1><div class="stats"><span>Vitesse <b id="speed">0.0</b> m/s</span><span>Roues au sol <b id="contacts">0/2</b></span><span>État <b id="state">Sol</b></span><span>Caméra <b id="camstate">Iso</b></span><span>Diagnostic <b id="diagstate">Oui</b></span><span>Palets <b id="puckCount">0</b></span></div></div>
+ <div id="hockeyBoard" data-phase="play" data-banner="0" data-team="0" aria-label="Tableau de score"><div class="hb-bar"><div class="hb-plate b"><span class="hb-lab">Bleu</span><b class="hb-sc" id="hbS0">0</b></div><div class="hb-center"><span class="hb-clock" id="hbClock">0:00</span><span class="hb-lab" id="hbPeriod"></span></div><div class="hb-plate r"><b class="hb-sc" id="hbS1">0</b><span class="hb-lab">Rouge</span></div><div class="hb-banner" id="hbBanner" role="status"></div></div><div class="hb-count" id="hbCount" aria-hidden="true"><span id="hbCountN"></span></div></div>
+ <div id="gameNav"><button id="backToMenu" title="Retour au menu">‹ Menu</button><button id="gameCommands">Commandes</button><button id="gameSettings">Réglages</button></div><div id="mobile"><div id="joystick"><div id="stick"></div></div><div id="actions"><button id="cam">CAM</button><button id="diag">DIAG</button><button id="reset">R</button><button id="restart">N</button></div></div>
+ <script type="module" src="i18n.js"></script>
+-<script type="module" src="main.js?v=20261215-col-v1"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
+\ No newline at end of file
++<script type="module" src="main.js?v=20261222-mac"></script><script>setTimeout(()=>{const e=document.querySelector('#loading');if(e)e.textContent='Chargement impossible. Vérifie Internet puis recharge.'},12000)</script></body></html>
+\ No newline at end of file
+diff --git a/main.js b/main.js
+index f498360..3647e83 100644
+--- a/main.js
++++ b/main.js
+@@ -307,16 +307,17 @@ let lastRobots='';
+ function recolorRobots(){robots.forEach((R,i)=>{const orig=COL.isOriginal(colorCfg,i),tc=new THREE.Color(COL.teamInt(colorCfg,R.team));if(R.model){R.robotMesh.traverse(o=>{if(o.isMesh&&o.userData.orig!==undefined){const c=new THREE.Color(o.userData.orig);if(!o.userData.wheel&&!orig)c.lerp(tc,.45);o.material.color.copy(c)}})}else if(R.base&&R.base.material&&R.base.material.color)R.base.material.color.setHex(orig?COL.defaultInt(R.team):COL.teamInt(colorCfg,R.team))})}
+ function onColors(){COL.save(localStorage,colorCfg);COL.applyTokens(document.documentElement,colorCfg);recolorRobots()}
+ function pickColor(t,hx,keep){colorCfg['team'+t]=COL.normalizeHex(hx,COL.DEFAULT_COLORS['team'+t]);onColors();if(!keep)renderColors()}
+-function renderColors(){const box=$('qColors');if(!box)return;box.replaceChildren();for(const t of [0,1]){const row=document.createElement('div'),lab=document.createElement('span'),sw=document.createElement('div');row.className='line col colorRow';lab.textContent=t?'Couleur de l’équipe rouge':'Couleur de l’équipe bleue';sw.className='swatches';
+- for(const hx of COL.PALETTE){const b=document.createElement('button');b.type='button';b.className='sw';b.style.background=hx;b.title=hx;b.setAttribute('aria-label',(t?'Rouge ':'Bleu ')+hx);b.setAttribute('aria-pressed',String(COL.teamColor(colorCfg,t)===hx));b.onclick=()=>pickColor(t,hx);sw.appendChild(b)}
+- const inp=document.createElement('input');inp.type='color';inp.className='swPick';inp.value=COL.teamColor(colorCfg,t);inp.title='Couleur personnalisée';inp.oninput=()=>pickColor(t,inp.value,true);inp.onchange=()=>renderColors();sw.appendChild(inp);
+- const rs=document.createElement('button');rs.type='button';rs.className='tinted swReset';rs.textContent='Couleur d’origine';rs.onclick=()=>pickColor(t,COL.DEFAULT_COLORS['team'+t]);sw.appendChild(rs);row.append(lab,sw);box.appendChild(row)}}
++function renderColors(){const box=$('qColors');if(!box)return;box.replaceChildren();for(const t of [0,1]){const row=document.createElement('div'),lab=document.createElement('span'),dd=document.createElement('details'),well=document.createElement('summary'),sw=document.createElement('div');row.className='line colorRow';lab.textContent=t?'Équipe rouge':'Équipe bleue';dd.className='colorMenu';dd.name='teamColor';well.className='sw';well.style.background=COL.teamColor(colorCfg,t);well.setAttribute('aria-label',t?'Couleur de l’équipe rouge':'Couleur de l’équipe bleue');sw.className='swatches';
++ for(const hx of COL.PALETTE){const b=document.createElement('button');b.type='button';b.className='sw';b.style.background=hx;b.setAttribute('aria-label',(t?'Rouge ':'Bleu ')+hx);b.setAttribute('aria-pressed',String(COL.teamColor(colorCfg,t)===hx));b.onclick=()=>pickColor(t,hx);sw.appendChild(b)}
++ const inp=document.createElement('input');inp.type='color';inp.className='swPick';inp.value=COL.teamColor(colorCfg,t);inp.title='Couleur personnalisée';inp.oninput=()=>{well.style.background=inp.value;pickColor(t,inp.value,true)};inp.onchange=()=>renderColors();sw.appendChild(inp);
++ const rs=document.createElement('button');rs.type='button';rs.className='tinted swReset';rs.textContent='Couleur d’origine';rs.onclick=()=>pickColor(t,COL.DEFAULT_COLORS['team'+t]);sw.appendChild(rs);dd.append(well,sw);row.append(lab,dd);box.appendChild(row)}}
++addEventListener('pointerdown',e=>{for(const d of document.querySelectorAll('.colorMenu[open]'))if(!d.contains(e.target))d.open=false});
+ function renderRobots(){const box=$('qRobots');if(!box)return;const n=settings.solo?1:2*settings.teamSize,key=n+'|'+robotChoices.slice(0,n).join();if(key===lastRobots)return;lastRobots=key;box.replaceChildren();
+  for(let i=0;i<n;i++){const row=document.createElement('div'),lab=document.createElement('label'),sel=document.createElement('select');row.className='line';sel.className='sel';sel.id='qRobot'+i;lab.htmlFor=sel.id;lab.textContent='Robot '+(i%2?'rouge':'bleu')+' '+(Math.floor(i/2)+1);
+   for(const id of RB.IDS){if(id==='custom'&&!hasCustom)continue;const o=document.createElement('option');o.value=id;o.textContent=RB.LABELS[id];o.selected=id===choiceOf(i);sel.appendChild(o)}
+   sel.onchange=()=>{robotChoices[i]=sel.value};
+   const dot=document.createElement('i');dot.className='teamDot t'+(i%2);lab.prepend(dot);
+-  const ob=document.createElement('button');ob.type='button';ob.className='tinted origBtn';ob.textContent='Couleur d’origine';ob.title='Garder les couleurs du fichier du robot (ex. Formula Hockey : noir, roues bleues) au lieu de la couleur d’équipe';ob.setAttribute('aria-pressed',String(COL.isOriginal(colorCfg,i)));ob.onclick=()=>{COL.setOriginal(colorCfg,i,!COL.isOriginal(colorCfg,i));ob.setAttribute('aria-pressed',String(COL.isOriginal(colorCfg,i)));onColors()};
++  const ob=document.createElement('button');ob.type='button';ob.className='tinted origBtn';ob.textContent='Origine';ob.title='Garder les couleurs du fichier du robot (ex. Formula Hockey : noir, roues bleues) au lieu de la couleur d’équipe';ob.setAttribute('aria-pressed',String(COL.isOriginal(colorCfg,i)));ob.onclick=()=>{COL.setOriginal(colorCfg,i,!COL.isOriginal(colorCfg,i));ob.setAttribute('aria-pressed',String(COL.isOriginal(colorCfg,i)));onColors()};
+   row.append(lab,sel,ob);box.appendChild(row)}}
+ renderColors();
+ function sync(){if(!q)return;q.classList.toggle('solo',!!settings.solo);q.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.n==='solo'?!!settings.solo:(!settings.solo&&Number(b.dataset.n)===settings.teamSize))));$('qHumans').textContent=settings.humanPlayers;$('qAi').value=settings.aiLevel;$('qAiOut').textContent=settings.aiLevel;$('qReset').checked=!!settings.puckReset;renderDevices(false);renderRobots()}
+diff --git a/style.css b/style.css
+index d30d8d5..b0d49eb 100644
+--- a/style.css
++++ b/style.css
+@@ -267,3 +267,26 @@ body.started #langSwitch{top:calc(max(env(safe-area-inset-top),16px) + 44px)}
+ .origBtn[aria-pressed="true"]{background:var(--accent-btn);color:var(--accent-ink)}
+ .teamDot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+ .teamDot.t0{background:var(--team0,#1aa4dc)}.teamDot.t1{background:var(--team1,#e8553d)}
++
++/* ===== Menu façon app Mac : barre latérale + contenu extensible ===== */
++#menu{display:block;padding:0;overflow:hidden}
++.app{width:100%;display:grid;grid-template-columns:clamp(200px,18vw,260px) 1fr;height:100%}
++.side{display:flex;flex-direction:column;gap:16px;padding:20px 12px;background:var(--surface-2);border-right:1px solid var(--line)}
++.side h2{padding:0 10px;font-size:17px;font-weight:700;letter-spacing:-.01em}
++.side nav{display:flex;flex-direction:column;gap:2px}.sideEnd{margin-top:auto}
++.navBtn{height:32px;padding:0 10px;border-radius:7px;text-align:left;font-size:14px}
++.navBtn:active{background:var(--fill-2)}
++@media (hover:hover){.navBtn:hover{background:var(--fill)}}
++.content{display:flex;flex-direction:column;min-width:0;min-height:0}
++.panels{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:20px;align-content:start;padding:64px clamp(16px,3vw,40px) 24px}
++.panels h3{margin:0 0 6px 4px;font-size:13px;font-weight:600;color:var(--ink-2)}
++.panels .group{overflow:visible}
++.panels #qColors>.line,.panels #qDevices>.line{border-top:1px solid var(--line)}
++.content footer{display:flex;justify-content:flex-end;padding:12px clamp(16px,3vw,40px);border-top:1px solid var(--line)}
++.content footer .primary{width:200px;height:40px;border-radius:9px;font-size:15px}
++.colorMenu{position:relative}
++.colorMenu summary{display:block;list-style:none}.colorMenu summary::-webkit-details-marker{display:none}
++.colorMenu .swatches{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:232px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:var(--shadow),0 0 0 1px var(--line)}
++@media (max-width:650px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side{flex-direction:row;flex-wrap:wrap;gap:4px;padding:10px}.side h2{width:100%}.side nav{flex-direction:row;margin:0}}
++/* Souris : le joystick tactile est inutile sur ordinateur */
++@media (hover:hover) and (pointer:fine){#joystick{display:none}}
