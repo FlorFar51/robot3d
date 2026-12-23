@@ -370,3 +370,10 @@ Tout est maintenant en mètres réels (SI). Source : `Regras - Hockey.pdf` (§2.
 
 ## 22/12/2026 — Soulèvement au choc
 Je ne l'ai pas validé en jeu avec les moteurs. Pour l'ajuster, change la ligne FLEX dans main.js : baisse force (0,5) si ça saute trop, et vibration (0,3) règle le tremblement.
+
+## 23/12/2026 — Robot bloqué contre les murs et dans les buts
+- Cause : colliders des murs arrêtés à y=0 ; le bas du robot passait sous l'arête et restait pincé contre le sol (reproduit : 6 essais sur 75). Ils descendent maintenant de 0,1 m sous le sol (`staticBox`, hockey).
+- Coincement volontaire et rare : `JAM` dans `main.js` (chance 2 % par choc violent près d'un mur, 1,2 s de gaz pour se dégager ; `chance:0` = jamais).
+- Souplesse des nez (22/12) : elle visait l'arrière (-Z) et son test de zone était toujours faux, donc elle n'agissait jamais. Corrigée (nez en +Z) ; `FLEX.force:0` la désactive. À valider en jeu.
+- Test : `node --test headless/murs.test.mjs`.
+- Les parties et évaluations IA d'avant ne sont plus strictement comparables (physique et tirages aléatoires).
