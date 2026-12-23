@@ -383,7 +383,7 @@ const set=(k,v)=>{const i=$('opt-'+k);if(!i)return;i.value=v;i.dispatchEvent(new
 const padsNow=()=>[...(navigator.getGamepads?.()||[])].filter(p=>p&&p.connected);
 const padName=n=>{const p=padsNow()[n];return 'Manette '+(n+1)+(p?' · '+String(p.id||'').split(' (')[0].slice(0,24):' (non détectée)')};
 let lastKey='';
-function renderDevices(force){const box=$('qDevices');if(!box)return;const n=settings.solo?1:settings.humanPlayers,key=n+'|'+devices.slice(0,n).join()+'|'+playerTeams.slice(0,n).join()+'|'+padsNow().length;if(!force&&key===lastKey)return;lastKey=key;box.innerHTML='';
+function renderDevices(force){const box=$('qDevices');if(!box)return;const n=settings.solo?1:settings.humanPlayers,key=n+'|'+settings.teamSize+'|'+!!settings.solo+'|'+devices.slice(0,n).join()+'|'+playerTeams.slice(0,n).join()+'|'+padsNow().length;if(!force&&key===lastKey)return;lastKey=key;box.innerHTML='';
  const opts=[['auto','Automatique'],['kbdA','Clavier A · Z S Q D'],['kbdB','Clavier B · flèches'],...[0,1,2,3].map(k=>['pad'+k,padName(k)])];
  for(let i=0;i<n;i++){
   const row=document.createElement('div');row.className='line playerLine';
