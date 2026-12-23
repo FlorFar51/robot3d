@@ -29,6 +29,21 @@ export function startPose(team, slot, n, arena) {
   return { x: (slot - (n - 1) / 2) * spacing, z: side * arena.length * 0.3, yaw: team === 0 ? Math.PI : 0 };
 }
 
+// Affecte chaque joueur humain à un robot de son équipe. Les robots sont créés par emplacement,
+// dans l'ordre équipe 0 puis équipe 1 : index = slot * 2 + team.
+export function assignPlayersToTeams(choices, teamSize, { solo = false } = {}) {
+  const capacity = Math.max(1, Math.min(3, Math.round(teamSize) || 1));
+  const used = [0, 0], assigned = [];
+  for (let i = 0; i < choices.length; i++) {
+    let team = solo ? 0 : (Number(choices[i]) === 1 ? 1 : 0);
+    if (used[team] >= capacity) team = solo ? 0 : 1 - team;
+    if (used[team] >= capacity) { assigned.push(-1); continue; }
+    const slot = used[team]++;
+    assigned.push(solo ? slot : slot * 2 + team);
+  }
+  return assigned;
+}
+
 // Composante verticale de l'axe « haut » du robot (1 = à l'endroit, < 0.35 = renversé).
 export function upY(q) { return 1 - 2 * (q.x * q.x + q.z * q.z); }
 
@@ -90,8 +105,10 @@ export function stepMatch(m, dt, puck) {
       return ev;
     }
     if (puckOut(puck, c)) { ev.push({ type: 'out' }); puckReturn(m, ev, 'reset'); return ev; }
-    m.stall = Math.abs(puck.z) <= c.arenaL / 2 && puck.speed < RULES.stallSpeed * (c.unit || 1) ? m.stall + dt : 0;   // pas de « palet bloqué » au fond d'un but
-    if (m.stall >= RULES.stallTime) { ev.push({ type: 'stall' }); puckReturn(m, ev, 'reset'); return ev; }
+    if (c.autoReturnPuck !== false) {
+      m.stall = Math.abs(puck.z) <= c.arenaL / 2 && puck.speed < RULES.stallSpeed * (c.unit || 1) ? m.stall + dt : 0;   // pas de « palet bloqué » au fond d'un but
+      if (m.stall >= RULES.stallTime) { ev.push({ type: 'stall' }); puckReturn(m, ev, 'reset'); return ev; }
+    } else m.stall = 0;
     if (!m.overtime && m.clock <= 0) {
       if (m.score[0] !== m.score[1]) finish(m, ev, m.score[0] > m.score[1] ? 0 : 1);
       else {   // pas d'égalité au hockey de robots : mort subite, remise en jeu comme au départ
