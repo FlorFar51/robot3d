@@ -7,11 +7,30 @@ const BASE = { fieldWidth: 20, fieldLength: 33 };       // terrain 1v1 d'origine
 const ROBOT = { w: 2.3, l: 1.9 + 1.55 };                // largeur du châssis ; longueur châssis + crochets
 const cfg = (o = {}) => ({
   periodDuration: 10, winningScore: 0, goalDelay: 1.4,
-  arenaW: 20, arenaL: 33, goalWidth: 6.5, goalDepth: 3.5, wallH: 2, puckRadius: 0.45, resetPuck: true, ...o,
+  arenaW: 20, arenaL: 33, goalWidth: 6.5, goalDepth: 3.5, wallH: 2, puckRadius: 0.45, resetPuck: true, autoReturnPuck: true, ...o,
 });
 const play = (m) => { m.phase = 'play'; return m; };
 const still = { x: 0, y: 0.15, z: 0, speed: 5 };
 const tick = (m, sec, puck = still) => { const ev = []; for (let t = 0; t < sec - 1e-9; t += 0.01) ev.push(...H.stepMatch(m, 0.01, puck)); return ev; };
+
+test('affectation des joueurs humains : équipe choisie, emplacements disponibles et capacité respectée', () => {
+  assert.deepEqual(H.assignPlayersToTeams([0, 1, 1, 0], 2), [0, 1, 3, 2]);
+  assert.deepEqual(H.assignPlayersToTeams([0, 0, 0], 2), [0, 2, 1], 'si une équipe est pleine, le joueur est placé dans l’autre');
+  assert.deepEqual(H.assignPlayersToTeams([1], 1, { solo: true }), [0]);
+});
+
+test('palet immobile : le retour automatique est optionnel', () => {
+  const automatic = play(H.createMatch(cfg({ autoReturnPuck: true })));
+  const automaticEvents = tick(automatic, 6.1, { x: 0, y: 0.15, z: 0, speed: 0 });
+  assert.ok(automaticEvents.some((e) => e.type === 'stall'));
+  assert.equal(automatic.phase, 'reset');
+
+  const manual = play(H.createMatch(cfg({ autoReturnPuck: false })));
+  const manualEvents = tick(manual, 8, { x: 0, y: 0.15, z: 0, speed: 0 });
+  assert.ok(!manualEvents.some((e) => e.type === 'stall' || e.type === 'puckReturn'));
+  assert.equal(manual.phase, 'play');
+  assert.equal(manual.stall, 0);
+});
 
 test('dimensions : le 1v1 garde le terrain réglé, 2v2 et 3v3 sont agrandis de 20 % par robot en plus', () => {
   assert.deepEqual(H.arenaFor(1, BASE), { width: 20, length: 33, scale: 1 });
