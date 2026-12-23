@@ -281,9 +281,53 @@ function aiRecTick(){if(!hockeyMode)return;if(aiRec===undefined){const en=AIREC.
 function updateVehicle(){if(!started)return;const pads=padsList();pollPadActions();if(hockeyMode)readPadInputs(padSlot);for(const R of robots){const hc=hockeyMode?hockeyCmd(R,pads):inputs();let c=hc;R.daggerModel=false;R.daggerQuiet=false;if(hockeyMode&&aiModel&&R.team===0&&!isAI(R,pads)){const sc=aiModel.seatCmd(R,world.timestep,hc,()=>aiInputs(R,pads));if(sc){c=sc.cmd;R.daggerModel=!sc.human;R.daggerQuiet=!!sc.quiet}}if(R===robots[0]){lastDrive=c.f;lastTurn=c.t}R.lastCmd=c;let cd=c;/* DART : pendant un enregistrement, le robot reçoit la commande perturbée mais le fichier garde la commande voulue (R.lastCmd) */if(dartSigma>0&&aiRec&&aiRec.recording&&!aiEvalRun&&hockeyMode&&!isAI(R,pads)&&!R.daggerModel)cd=dart.apply(R.index,world.timestep,c);driveRobot(R,cd.f,cd.t)}aiRecTick()}
 
 let controlPreviewFrame=0;function previewControls(){readPadInputs(padSlot);if(document.querySelector('#commandsPanel')&&!document.querySelector('#commandsPanel').classList.contains('hidden'))scanPad();controlPreviewFrame=requestAnimationFrame(previewControls)}requestAnimationFrame(previewControls);
-// Caméra collective : centre tous les robots et ajuste progressivement le zoom pour les garder dans le cadre.
-const groupTarget=new THREE.Vector3(),groupBox=new THREE.Box3(),groupPoint=new THREE.Vector3();let groupTargetReady=false;
-function groupCamera(){groupBox.makeEmpty();for(const R of robots)groupBox.expandByPoint(R.robotMesh.position);if(groupBox.isEmpty())return;const center=groupBox.getCenter(groupPoint);if(!groupTargetReady){groupTarget.copy(center);groupTargetReady=true}else groupTarget.lerp(center,.08);camera.position.set(arenaW/2+settings.cameraOffset*hs,settings.cameraHeight*hs,0);camera.lookAt(groupTarget);camera.updateMatrixWorld(true);const tangent=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));let need=1e-3;for(const R of robots){const view=groupPoint.copy(R.robotMesh.position).applyMatrix4(camera.matrixWorldInverse),distance=Math.max(.01,-view.z),radius=.5*Math.hypot(R.S.baseWidth||settings.baseWidth,R.S.baseLength||settings.baseLength);need=Math.max(need,(Math.abs(view.x)+radius)/distance/(tangent*camera.aspect),(Math.abs(view.y)+radius)/distance/tangent)}const desired=THREE.MathUtils.clamp(.84/need,.45,2.4);camera.zoom+=(desired-camera.zoom)*.08;camera.updateProjectionMatrix()}
+// Caméra collective : centre les robots ET le palet, avec un suivi amorti et un cadrage volontairement large.
+const groupTarget=new THREE.Vector3(),groupBox=new THREE.Box3(),groupPoint=new THREE.Vector3();
+const groupView=new THREE.Vector3();
+let groupTargetReady=false;
+function groupCamera(dt){
+  groupBox.makeEmpty();
+  for(const R of robots)groupBox.expandByPoint(R.robotMesh.position);
+  const puckPosition=hockeyPuck?.body?.translation();
+  if(puckPosition)groupBox.expandByPoint(groupPoint.set(puckPosition.x,puckPosition.y,puckPosition.z));
+  if(groupBox.isEmpty())return;
+
+  const center=groupBox.getCenter(groupPoint);
+  if(!groupTargetReady){groupTarget.copy(center);groupTargetReady=true}
+  else if(groupTarget.distanceTo(center)>.18){
+    const followAlpha=1-Math.exp(-dt/.9);
+    groupTarget.lerp(center,followAlpha);
+  }
+
+  camera.position.set(arenaW/2+settings.cameraOffset*hs,settings.cameraHeight*hs,0);
+  camera.lookAt(groupTarget);
+  camera.updateMatrixWorld(true);
+
+  const tangent=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  let need=1e-3;
+  const includeInFrame=(position,radius)=>{
+    const view=groupView.copy(position).applyMatrix4(camera.matrixWorldInverse);
+    const distance=Math.max(.01,-view.z);
+    need=Math.max(need,
+      (Math.abs(view.x)+radius)/distance/(tangent*camera.aspect),
+      (Math.abs(view.y)+radius)/distance/tangent
+    );
+  };
+  for(const R of robots){
+    const radius=.5*Math.hypot(R.S.baseWidth||settings.baseWidth,R.S.baseLength||settings.baseLength);
+    includeInFrame(R.robotMesh.position,radius);
+  }
+  if(puckPosition){
+    groupView.set(puckPosition.x,puckPosition.y,puckPosition.z);
+    includeInFrame(groupView,settings.hockeyPuckDiameter/2);
+  }
+
+  // 0.68 au lieu de 0.84 : cadrage plus large, donc moins de zoom.
+  const desired=THREE.MathUtils.clamp(.68/need,.4,1.8);
+  const zoomAlpha=1-Math.exp(-dt/1.7);
+  camera.zoom+=(desired-camera.zoom)*zoomAlpha;
+  camera.updateProjectionMatrix();
+}
 // Souplesse des nez : un robot qui pousse sous l'autre peut le soulever progressivement.
 // L'effet est une impulsion physique vibrante, pas une déformation du châssis.
 const FLEX={force:.5,vibration:.3,hz:18,maxTilt:.99};let flexT=0;
@@ -326,7 +370,7 @@ function noseFlex(dt){
  }
 }
 
-const clock=new THREE.Clock();let acc=0;function sync(){for(const R of robots){const p=R.robot.translation(),q=R.robot.rotation();R.robotMesh.position.set(p.x,p.y,p.z);R.robotMesh.quaternion.set(q.x,q.y,q.z,q.w);if(R.imported)R.wheelMeshes.forEach((m,i)=>{m.position.y=R.wheelPos[i].y-R.vehicle.wheelSuspensionLength(i);m.rotation.x=R.vehicle.wheelRotation(i)})}for(const o of objects){const p=o.body.translation(),q=o.body.rotation();o.mesh.position.set(p.x,p.y,p.z);o.mesh.quaternion.set(q.x,q.y,q.z,q.w)}}function loop(){requestAnimationFrame(loop);acc+=Math.min(clock.getDelta(),.05);if(aiEvalRun){acc=0;return}while(acc>=world.timestep){updateVehicle();if(hockeyMode)noseFlex(world.timestep);world.step();if(hockeyMode)hockeyTick(world.timestep);acc-=world.timestep}sync();const p=robotMesh.position,q=robotMesh.quaternion;if(hockeyMode&&cameraView===3)groupCamera();else if(camera.zoom!==1){camera.zoom=1;camera.updateProjectionMatrix()}if(hockeyMode&&cameraView===3){}else if(hockeyMode&&cameraView===0){camera.position.set(arenaW/2+settings.cameraOffset*hs,settings.cameraHeight*hs,0);camera.lookAt(p.x,p.y+.6*settings.unit,p.z);camera.rotateY(THREE.MathUtils.degToRad(settings.cameraRotation))}else if(hockeyMode&&cameraView===1){camera.position.set(0,settings.goalCameraHeight*hs,arenaL/2+settings.goalDepth+settings.goalCameraOffset*hs);camera.lookAt(p.x,p.y+.6*settings.unit,p.z);camera.rotateY(THREE.MathUtils.degToRad(settings.goalCameraRotation))}else if(!hockeyMode&&cameraView===0){const isoTarget=new THREE.Vector3(p.x+2.4,p.y+3,p.z+2.4);camera.position.lerp(isoTarget,.055);camera.lookAt(p.x,p.y+.6*settings.unit,p.z)}else{const target=new THREE.Vector3(Math.sin(THREE.MathUtils.degToRad(settings.followCameraAngle))*settings.followCameraDistance,settings.followCameraHeight,Math.cos(THREE.MathUtils.degToRad(settings.followCameraAngle))*settings.followCameraDistance).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),new THREE.Euler().setFromQuaternion(q).y)).add(p);camera.position.lerp(target,.07);camera.lookAt(p.x,p.y+settings.unit,p.z)}let contacts=0;for(let i=0;i<vehicle.numWheels();i++)if(vehicle.wheelIsInContact(i))contacts++;const up=new THREE.Vector3(0,1,0).applyQuaternion(q).y;document.querySelector('#contacts').textContent=contacts+'/'+vehicle.numWheels();document.querySelector('#state').textContent=contacts===0?'Air':up<.35?'Renversé':'Sol';document.querySelector('#speed').textContent=Math.abs(vehicle.currentVehicleSpeed()).toFixed(1);if(hockeyMode&&match)updateHockeyHud();if(diagnostics){comMarker.position.copy(robotMesh.position).add(new THREE.Vector3(settings.centerOfMassX,settings.centerOfMassY,settings.centerOfMassZ).applyQuaternion(robotMesh.quaternion));const quat=robotMesh.quaternion;for(let i=0;i<wheelPos.length;i++){const wp=new THREE.Vector3(wheelPos[i].x,wheelPos[i].y,wheelPos[i].z).applyQuaternion(quat).add(robotMesh.position),end=wp.clone().add(new THREE.Vector3(0,-(settings.suspensionRest+settings.wheelRadius+.035),0));rayLines[i].geometry.setFromPoints([wp,end]);const contact=vehicle.wheelIsInContact(i);rayLines[i].material.color.setHex(contact?0x44ff77:0xff3344);contactMarkers[i].visible=contact;contactMarkers[i].position.copy(end)}const dir=new THREE.Vector3(0,0,-1).applyQuaternion(quat).setY(0).normalize();forceArrow.position.copy(robotMesh.position);forceArrow.setDirection(dir);forceArrow.setLength(.04+Math.abs(lastDrive)*.25,.028,.014);forceArrow.setColor(new THREE.Color(lastDrive>=0?0x44aaff:0xffaa44))}for(const R of robots)if(R.robot.translation().y<-.5)resetRobot(R);renderer.render(scene,camera)}addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});(function initMenuUi(){
+const clock=new THREE.Clock();let acc=0;function sync(){for(const R of robots){const p=R.robot.translation(),q=R.robot.rotation();R.robotMesh.position.set(p.x,p.y,p.z);R.robotMesh.quaternion.set(q.x,q.y,q.z,q.w);if(R.imported)R.wheelMeshes.forEach((m,i)=>{m.position.y=R.wheelPos[i].y-R.vehicle.wheelSuspensionLength(i);m.rotation.x=R.vehicle.wheelRotation(i)})}for(const o of objects){const p=o.body.translation(),q=o.body.rotation();o.mesh.position.set(p.x,p.y,p.z);o.mesh.quaternion.set(q.x,q.y,q.z,q.w)}}function loop(){requestAnimationFrame(loop);const frameDt=Math.min(clock.getDelta(),.05);acc+=frameDt;if(aiEvalRun){acc=0;return}while(acc>=world.timestep){updateVehicle();if(hockeyMode)noseFlex(world.timestep);world.step();if(hockeyMode)hockeyTick(world.timestep);acc-=world.timestep}sync();const p=robotMesh.position,q=robotMesh.quaternion;if(hockeyMode&&cameraView===3)groupCamera(frameDt);else if(camera.zoom!==1){camera.zoom=1;camera.updateProjectionMatrix()}if(hockeyMode&&cameraView===3){}else if(hockeyMode&&cameraView===0){camera.position.set(arenaW/2+settings.cameraOffset*hs,settings.cameraHeight*hs,0);camera.lookAt(p.x,p.y+.6*settings.unit,p.z);camera.rotateY(THREE.MathUtils.degToRad(settings.cameraRotation))}else if(hockeyMode&&cameraView===1){camera.position.set(0,settings.goalCameraHeight*hs,arenaL/2+settings.goalDepth+settings.goalCameraOffset*hs);camera.lookAt(p.x,p.y+.6*settings.unit,p.z);camera.rotateY(THREE.MathUtils.degToRad(settings.goalCameraRotation))}else if(!hockeyMode&&cameraView===0){const isoTarget=new THREE.Vector3(p.x+2.4,p.y+3,p.z+2.4);camera.position.lerp(isoTarget,.055);camera.lookAt(p.x,p.y+.6*settings.unit,p.z)}else{const target=new THREE.Vector3(Math.sin(THREE.MathUtils.degToRad(settings.followCameraAngle))*settings.followCameraDistance,settings.followCameraHeight,Math.cos(THREE.MathUtils.degToRad(settings.followCameraAngle))*settings.followCameraDistance).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),new THREE.Euler().setFromQuaternion(q).y)).add(p);camera.position.lerp(target,.07);camera.lookAt(p.x,p.y+settings.unit,p.z)}let contacts=0;for(let i=0;i<vehicle.numWheels();i++)if(vehicle.wheelIsInContact(i))contacts++;const up=new THREE.Vector3(0,1,0).applyQuaternion(q).y;document.querySelector('#contacts').textContent=contacts+'/'+vehicle.numWheels();document.querySelector('#state').textContent=contacts===0?'Air':up<.35?'Renversé':'Sol';document.querySelector('#speed').textContent=Math.abs(vehicle.currentVehicleSpeed()).toFixed(1);if(hockeyMode&&match)updateHockeyHud();if(diagnostics){comMarker.position.copy(robotMesh.position).add(new THREE.Vector3(settings.centerOfMassX,settings.centerOfMassY,settings.centerOfMassZ).applyQuaternion(robotMesh.quaternion));const quat=robotMesh.quaternion;for(let i=0;i<wheelPos.length;i++){const wp=new THREE.Vector3(wheelPos[i].x,wheelPos[i].y,wheelPos[i].z).applyQuaternion(quat).add(robotMesh.position),end=wp.clone().add(new THREE.Vector3(0,-(settings.suspensionRest+settings.wheelRadius+.035),0));rayLines[i].geometry.setFromPoints([wp,end]);const contact=vehicle.wheelIsInContact(i);rayLines[i].material.color.setHex(contact?0x44ff77:0xff3344);contactMarkers[i].visible=contact;contactMarkers[i].position.copy(end)}const dir=new THREE.Vector3(0,0,-1).applyQuaternion(quat).setY(0).normalize();forceArrow.position.copy(robotMesh.position);forceArrow.setDirection(dir);forceArrow.setLength(.04+Math.abs(lastDrive)*.25,.028,.014);forceArrow.setColor(new THREE.Color(lastDrive>=0?0x44aaff:0xffaa44))}for(const R of robots)if(R.robot.translation().y<-.5)resetRobot(R);renderer.render(scene,camera)}addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});(function initMenuUi(){
 const $=id=>document.getElementById(id),q=$('quickSetup'),search=$('optionSearch');
 const set=(k,v)=>{const i=$('opt-'+k);if(!i)return;i.value=v;i.dispatchEvent(new Event('input'))};
 const padsNow=()=>[...(navigator.getGamepads?.()||[])].filter(p=>p&&p.connected);
